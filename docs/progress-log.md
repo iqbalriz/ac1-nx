@@ -30,3 +30,9 @@
 - Coverage levels: PC pipeline lists share no key with the Switch's. From emu4's list (1,939 pipelines), its first 75 %
   as the sample: 95 % at score >= 0.3607 (39,775 variants), 97 % at 0.2006, 99 % never reached. Provisional: a console
   session's list replaces it.
+- Release-shaders NRO (`app/out/switch-release`, 79.9 MB, 33d1f257; fixed_ctx_check 0). ac1-nx-installer builds the whole
+  package in Node: 57 min for 17,319 shaders (10,115 different) and 79,301 variants, 7.4 GB, check_zip OK. The page's GLSL
+  is not the PC build's text (another DXC version: names, small merged expressions), as in the other ports.
+- The release command (`ac1/out/make_release.sh`) must carry `--raw-inputs LIST --generic`: without them every drawn vertex
+  shader compiles on the console (Ryujinx pkg1, 300 s: 103 variants, 7 held up a draw).
+- The movies' H.265 step of the page is not tested: Node has no encoder.
