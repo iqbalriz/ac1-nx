@@ -961,8 +961,10 @@ BANJO_RENUT_HOOK_RAW(sub_8214F328) {
   ::renut::gpu::native::GpuLoadShaderConstantF4Pointer(ctx.r3.u32, 1, 96, 4, ctx.r7.u32, ctx.r8.u32);
 }
 BANJO_RENUT_HOOK_RAW(sub_827E1F08) {
-  const auto *context = GuestPtr<const be_u32>(ctx.r4.u32);  // +4: the device it draws with
-  const u32 device_va = context ? u32(context[1]) : 0;
+  // r4 + 4: the game's device object, whose + 4 is the D3DDevice (sub_827E1A18: lwz r6,4(r4); lwz r30,4(r29))
+  const auto *context = GuestPtr<const be_u32>(ctx.r4.u32);
+  const auto *owner = context ? GuestPtr<const be_u32>(u32(context[1])) : nullptr;
+  const u32 device_va = owner ? u32(owner[1]) : 0;
   const auto d = ::renut::gpu::native::DeviceAt(device_va);
   __imp__sub_827E1F08(ctx, base);
   if (!d)
