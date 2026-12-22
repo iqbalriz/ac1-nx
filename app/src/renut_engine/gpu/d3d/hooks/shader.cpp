@@ -1158,6 +1158,19 @@ BANJO_RENUT_HOOK_RAW(sub_827AB0D8) {
     words[4] = 0xFFFFFFFFu;
   ctx.r3.u64 = declaration;
 }
+// ac1-nx (2026-12-22): the game's own pixel shader creation (sub_827AACB0: result, unused, container). From its pooled
+// memory it fills the D3DPixelShader itself, XGRegisterPixelShader inlined (its vertex twin sub_827AAED8 calls
+// XGRegisterVertexShader, hooked), so no pixel shader was known and every draw had none (white movies). The original
+// runs, then the shader is registered: the result holds the game's object: +8 the shader, +12 its physical part (0 when
+// it came from D3DDevice_CreatePixelShader, whose hook registered it).
+REX_EXTERN(__imp__sub_827AACB0);
+BANJO_RENUT_HOOK_RAW(sub_827AACB0) {
+  __imp__sub_827AACB0(ctx, base);
+  const auto *result = GuestPtr<const be_u32>(ctx.r3.u32);
+  const auto *object = result ? GuestPtr<const be_u32>(u32(result[0])) : nullptr;
+  if (object && u32(object[2]) && u32(object[3]))
+    RegisterGuestShader(u32(object[2]), u32(object[3]), true);
+}
 BANJO_RENUT_UNHOOKED_HOOK(sub_8263FBD0, D3DVertexShader_Bind_hook);  // D3DVertexShader_Bind  // katamari-nx: not hooked (D3DVertexShader_Bind: no clear counterpart (sig 0.35/0.28))
 BANJO_RENUT_HOOK(sub_8214E338, XGRegisterVertexShader_hook);  // XGRegisterVertexShader  // katamari-nx: N&B sub_826376C8, signature 0.91 (next 0.32)  // ac1-nx: Katamari sub_824D4838, Kane & Lynch sub_8258B9B0
 BANJO_RENUT_UNHOOKED_HOOK(sub_826375A0, XGRegisterPixelShader_hook);  // XGRegisterPixelShader  // katamari-nx: not hooked (XGRegisterPixelShader: no counterpart (sig 0.26))
