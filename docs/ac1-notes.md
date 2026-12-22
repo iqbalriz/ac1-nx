@@ -78,3 +78,20 @@ vision (pixel shader 83ca8324b0bffdfb): a shifted copy blended in, with the bord
 
 Diagnosing: RenderDoc 1.46 attaches to the PC program on Vulkan, but both ways of triggering a capture gave none. What
 worked: `banjo_renut_diag_draw_log_s`, `banjo_renut_diag_skip_shaders`, and `banjo_renut_diag_show_texture` with a list.
+
+`soak1` (300 s, unattended presses, 2026-12-22): title, the tutorial's memories, the laboratory's scene, the Animus and its
+memory timeline. No crash, no missing function, no shader outside the set (17 captured at run time, all of them known).
+
+## Calling convention (step 2; 2026-12-22)
+
+- `tools/cc_entry_census.py`: 29,271 pointer-reached functions, "reading v0 or v32-v63 on entry (must be none): **none**".
+- `tools/cc_exit_census.py`: 25,802 indirect call sites, 311 with an EXIT_DEAD register read after the call, all r0. Every
+  reader (941 instructions) is `twi 31,r0,22`, the compiler's unconditional trap, whatever r0 holds. Value-independent: the
+  exit ABI liveness stays on.
+- Code pointers in data without a function (1,306 values): 26 follow a terminator; the two of the audio library above were
+  functions, the other 24 point into function bodies (exception tables).
+
+## Library natives (step 6, first look; 2026-12-22)
+
+`tools/natives_find.py out/renut_image.bin --xdk 6274`: 531 matches, 236 of them instruction for instruction (169 with code
+in PGR4's sdk header, 31 in the base's own). None is in yet.
