@@ -3,6 +3,7 @@
  * stays out of the repository.
  *
  *   ac1_forge scan IN.forge OUT.bin     the unpacked block runs that hold a Xenos shader container (102A11xx), joined
+ *                                       and OUT.bin.idx: per run its offset and end in the archive, its start and size in OUT
  *   ac1_forge unpack IN.forge OUT.bin   every unpacked block run, joined
  *   ac1_forge stats IN.forge            the counts only
  *
@@ -68,6 +69,9 @@ int main(int c, char **v) {
   fclose(f);
   const int scan = !strcmp(v[1], "scan"), unpack = !strcmp(v[1], "unpack");
   if (scan || unpack) { if (c < 4 || !(o = fopen(v[3], "wb"))) return fprintf(stderr, "output\n"), 1; }
+  FILE *x = 0;
+  if (o) { char name[1024]; snprintf(name, sizeof name, "%s.idx", v[3]); x = fopen(name, "w"); }
+  size_t written = 0;
   u8 *out = malloc((size_t)65536 * 32768);
   size_t runs = 0, chunks = 0, bad = 0, raw = 0, hits = 0, i = 0;
   while (i + 17 < n) {
@@ -84,13 +88,15 @@ int main(int c, char **v) {
       w += u; p += 4 + z; ++chunks;
     }
     if (!ok) { ++bad; ++i; continue; }
+    size_t start = i;
     ++runs; raw += w; i = p;
     int hit = 0;
     for (size_t j = 0; !hit && j + 4 <= w; ++j) hit = out[j] == 0x10 && out[j + 1] == 0x2A && out[j + 2] == 0x11 && out[j + 3] < 2;
     hits += hit;
-    if (o && (unpack || hit)) fwrite(out, 1, w, o);
+    if (o && (unpack || hit)) { fwrite(out, 1, w, o); if (x) fprintf(x, "%zu %zu %zu %zu\n", start, p, written, w); written += w; }
   }
   if (o) fclose(o);
+  if (x) fclose(x);
   printf("%s: %zu runs, %zu chunks, %zu bad, %zu bytes unpacked, %zu runs with 102A11xx\n", v[2], runs, chunks, bad, raw, hits);
   return bad != 0;
 }
