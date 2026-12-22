@@ -36,3 +36,6 @@
 - The release command (`ac1/out/make_release.sh`) must carry `--raw-inputs LIST --generic`: without them every drawn vertex
   shader compiles on the console (Ryujinx pkg1, 300 s: 103 variants, 7 held up a draw).
 - The movies' H.265 step of the page is not tested: Node has no encoder.
+- 2026-12-23, morning: with those arguments the package (79,301 variants) leaves **2** run-time compiles in a 420 s Ryujinx run
+  (pkg2), both in the prebuild, none holding up a draw; pictures as before. `ac1/out/console_test1` holds the first
+  console test: the package with DemoIntro and UBI_LOGO as H.265 (shown right in Ryujinx, software decoder: ct1) and the log on.
