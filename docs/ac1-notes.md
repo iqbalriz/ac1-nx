@@ -1,0 +1,48 @@
+# Assassin's Creed port: notes
+
+Title ID 555307D4, the USA / Europe disc, Rev 1 (media ID 15C1FA47, version 0.0.0.7). Started 2026-12-21 from
+renut-ultimate's base (5c5e409a) with the base's `docs/porting-a-360-game-prompt.md`, as kanelynch-nx, transformers-nx
+and spongebob-nx were. The game's files are never in this repository and are never distributed.
+
+## Decisions (made without asking, as the request said)
+
+- Short name `ac1`; SD folder `sdmc:/switch/ac1-nx`; the player's toml `ac1.toml`.
+- NRO author Iqbalriz, version 1.0.0, 60 fps by default (`frame_cap = "60"`), the cover as the icon (git-ignored).
+- The Switch tomls written as SpongeBob's: only the renderer, the pixel-identical keys and the release build's quiet
+  keys. Another game's measured choice comes back only after this game's own census or A/B. SMAA off in both modes.
+
+## The game
+
+- One XEX, no title update and no DLC. Base 0x82000000, entry 0x828E4700, code 0x82130000-0x82BA58C4.
+- XDK 2.0.6274, **D3D9LTCG** and XAUDLTCG: Direct3D functions are specialised to this game's calls.
+- 22 `.forge` archives (LZX runs; `tools/ac1_forge.c` reads them) and 13 Bink movies.
+- **The streamed sounds are all XMA** (format tag 0x0165 in the `BAO` headers; the entries without a header are whole
+  2,048-byte packets): counted over both kinds of archive (477 and 5,979 entries). So the installer has no Opus step.
+- `Data360_StreamedSounds1.forge` is byte for byte `Data360_StreamedSounds.forge` (469 MB twice, for the disc's seek
+  times): the installer can keep one.
+- The shader scan (`tools/ac1_shader_scan.py`) finds **17,227** distinct shaders in the archives (4,672 vertex, 12,555
+  pixel), far more than the earlier ports'.
+- A forge LZX chunk may end in an uncompressed block of odd length without the pad byte libmspack skips.
+
+## Renut at this game's Direct3D (`tools/ac1_renut_remap.py`)
+
+- **The device layout is Project Gotham Racing 4's** (`_refs/pgr4-nx`): Katamari's up to 13440, +8 from 13480 to 22248,
+  BehaviorFlags +16 (22280), 22400 bytes. 67 of 70 moved values agree between pgr4-nx and Kane & Lynch's zones; the
+  other three were read in this game's code and are pgr4-nx's.
+- Guest data: render / sampler state tables 0x82C31A80 / 0x82C31F40, XDK qword 0x82C9E830, VdGlobalDevice's slot
+  0x82000594, D3DCAPS9 0x820843F0, the full viewport 0x820008C0, the format table 0x820842E8, XPhysicalAlloc's flag
+  0x82C9E9B4, the HiZ owner 0x82CAD510.
+- The hooks come from Kane & Lynch's by signature, state tables, call pairs and by hand (`tools/ac1_hook_match.py`).
+- **The title device is made in place.** The game inlines CreateDevice in its start-up (sub_82145FB0), so CDevice's
+  initialiser (sub_82155E50) is hooked and Renut sets up the block the game allocated. The linked CreateDevice
+  (sub_8214E890) only makes the five recording devices (DeviceType 2, sub_8282BC80).
+- **Command buffers are used** (Begin / End / Run / SetCommandBufferPredication), with predicated tiling.
+- **Constants the compiler folded** (the function no longer reads the register, and `tools/dead_ctx_defs.py` may then drop
+  the caller's store) are written out in the hooks: SetStreamSource's offset, DrawIndexedVertices' base vertex, the GPR
+  allocation's flags, Clear / ClearF's stencil, Resolve's level, slice and parameters, Swap's parameters.
+- **Shader constants loaded by the GPU**: the game writes LOAD_ALU_CONSTANT packets for its bones (sub_827E1F08) and for
+  pixel constants 96-99 (sub_8214F328). Renut runs no packets, so the hooks copy the constants into the device.
+- Vertex declarations: the game's helper (sub_827AB0D8) is hooked; SetVertexDeclaration is inlined (device +11812).
+- Occlusion queries: the state byte is at +16 in this XDK (1 ended, 2 begun), not bit 0x40 of +20.
+- Not linked or inlined: Present (the game calls Swap), AddRef / thread ownership, InsertCallback, DrawVertices,
+  DrawIndexedVerticesUP, buffer creators and locks, the export pair.
