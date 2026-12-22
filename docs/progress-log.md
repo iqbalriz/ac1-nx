@@ -16,3 +16,17 @@
   347 hooked addresses, none bypassed. Verify run (150 s, every call guarded): memcpy, memset and memmove compared
   1,618,827 times, 0 differences; r1 mirror 760 M calls, stack forwards 5.0 M, call reloads 0.17 M, 0 differences.
 - Switch shaders: 17,319 of 17,319 compiled; GLSL package 48 MB, SPIR-V 47 MB. First NRO build started (23:55).
+- 2026-12-23, night: first Switch NRO (d0bcd69c, 15.6 min, fixed_ctx_check 0). Ryujinx, first try: movies, title, tutorial,
+  laboratory, Animus timeline and its control lesson; emu1 300 s, emu2 480 s, emu3 720 s (profile), emu4 470 s: no
+  crash, no missing shader, the pictures as on the PC. 1,200 to 1,550 draws a frame in the laboratory. With a warm cache
+  emu4 had 0 draws waiting for a compile.
+- 507 machine copies from emu3's profile (tools/switch_hot_bulk.py --min-samples 1); second generation, 34 min. PC verify
+  run 300 s: 503 of 507 reached, 183,567,410 calls compared, 0 differences. NRO 177.3 MB (shaders inside).
+- Played by hand on the PC (`--input_live_file`, 20 min): CONTINUE loads the save, crowd, grab and throw, sprint, the
+  first assassination, being hunted. The cities, sword fights and long play: not yet seen on any platform.
+- H.265 movies: DemoIntro 150.2 -> 57.7 MB (cq 28, mean 40.6 dB), UBI_LOGO 8.7 -> 1.9 MB (cq 32, 47.0 dB); shown right in
+  Ryujinx with the software decoder (`ac1_hevc_nvdec = false`), every tag found. NVDEC: the console only.
+- audio_speaker_config = 1: the game still fills all six channels (two 75 s runs), so nothing to gain; default kept.
+- Coverage levels: PC pipeline lists share no key with the Switch's. From emu4's list (1,939 pipelines), its first 75 %
+  as the sample: 95 % at score >= 0.3607 (39,775 variants), 97 % at 0.2006, 99 % never reached. Provisional: a console
+  session's list replaces it.
