@@ -14,3 +14,8 @@
 # (ARM) profile of the package rc1 (out/emu_runs/emu10_profile), ARM samples in brackets.
 
 # kanelynch-nx (2026-12-04) and ac1-nx (2026-12-22): Katamari's entries taken out; this game's come from its own profiles.
+# ac1-nx (2026-12-22): natives of the library that tools/natives_find.py --xdk 6274 finds in this game's image instruction
+# for instruction and whose code banjo_hand_natives.h has (as spongebob-nx). Not guarded here yet.
+829BF5D0 id=82C111C0 exact=r3   # C runtime memcpy, N&B's 82C111C0 words (332 words)
+829BF480 id=82C116F0   # C runtime memset, Katamari's 827E7A40 words (40 words)
+829BF300 id=82424250 exact=r3   # C runtime memmove, Bangai-O's 82424250 words (47 words)
