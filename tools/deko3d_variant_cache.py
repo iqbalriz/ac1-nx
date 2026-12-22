@@ -1150,6 +1150,20 @@ def main():
                 for s in sets:
                     if s not in raw.setdefault(vs, []):
                         raw[vs].append(s)
+        # ac1-nx (2026-12-23): vertex shaders with the same GLSL (Assassin's Creed's 4,689 hold about 225 different ones)
+        # are drawn with each other's layouts: a listed one's constants go to all with its text.
+        by_text, text_of = {}, {}
+        for h in {h[0] for h, _ in pipelines} | set(raw):
+            shader = glsl_of('vs', h) if h[0] != '0' * 16 else None
+            text_of[h] = hash(shader[0]) if shader else None
+        for vs, sets in raw.items():
+            if text_of.get(vs) is not None:
+                for s in sets:
+                    if s not in by_text.setdefault(text_of[vs], []):
+                        by_text[text_of[vs]].append(s)
+        for vs, h in text_of.items():
+            if h in by_text:
+                raw[vs] = by_text[h]
         out, unknown = [], set()
         predicted_old, predicted_at = predicted_at, set()
         for i, (h, sp) in enumerate(pipelines):
