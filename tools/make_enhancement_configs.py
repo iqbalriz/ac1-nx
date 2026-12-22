@@ -271,7 +271,7 @@ Each variant is the base config with a few keys changed, so two logs compare dir
                                    4096); renut.toml calls every copy directly
 
 To use one on the console, copy it over the toml the NRO reads (ac1.toml next to it; renut.toml with
-SPONGEBOB_BUILTIN_CONFIG off).
+AC1_BUILTIN_CONFIG off).
 
 Usage: python tools/make_enhancement_configs.py <base renut.toml> <output folder>
 """
