@@ -851,6 +851,26 @@ bool AnswerOcclusionQuery(u32 query) {
   }
   return answered;
 }
+
+// ac1-nx (2026-12-22): the game's own GetData adds the blocks up and then, on a device without hardware (Flags1 bit 2,
+// as Renut's is), puts 1 over the samples passed. "Not 0" was enough for the earlier games; this one divides the samples
+// passed by the total and hides what is under 5 %, so nothing of its main pass was drawn. The blocks' sum goes back.
+void KeepOcclusionAnswer(u32 query, u32 data) {
+  const u8 *q = GuestPtr<const u8>(query);
+  auto *out = GuestPtr<be_u32>(data);
+  if (!q || !out)
+    return;
+  u32 passed = 0;
+  for (u32 i = 0, blocks = std::min<u32>(QueryBe(q + 148), 30); i < blocks; ++i) {
+    if (const u32 pointer = QueryBe(q + 28 + 4 * i)) {
+      const u8 *block = GuestPhysicalPtr<const u8>(QueryBlockPhysical(pointer));
+      u32 zpass_a;
+      std::memcpy(&zpass_a, block + 16, 4);  // little endian, as QueryLe wrote it
+      passed += zpass_a;
+    }
+  }
+  out[0] = passed;
+}
 }  // namespace renut::gpu::native
 
 // blur-nx (2026-11-10/11, port 76; its key 213): D3DQuery_GetData(query, data, size, flags) at the game's own address:
@@ -860,8 +880,11 @@ bool AnswerOcclusionQuery(u32 query) {
 #define RENUT_D3DQUERY_GETDATA_HOOK(subroutine)                                                                   \
   REX_IMPORT(__imp__##subroutine, renut_query_get_data_original_##subroutine, u32(u32, u32, u32, u32));          \
   static u32 renut_query_get_data_##subroutine(u32 query, u32 data, u32 size, u32 flags) {                        \
-    ::renut::gpu::native::AnswerOcclusionQuery(query);                                                            \
-    return renut_query_get_data_original_##subroutine(query, data, size, flags);                                  \
+    const bool answered = ::renut::gpu::native::AnswerOcclusionQuery(query);                                      \
+    const u32 result = renut_query_get_data_original_##subroutine(query, data, size, flags);                      \
+    if (answered && !result)                                                                                      \
+      ::renut::gpu::native::KeepOcclusionAnswer(query, data);                                                     \
+    return result;                                                                                                \
   }                                                                                                               \
   BANJO_RENUT_HOOK(subroutine, renut_query_get_data_##subroutine)
 
@@ -961,20 +984,37 @@ BANJO_RENUT_HOOK_RAW(sub_8214F328) {
   ::renut::gpu::native::GpuLoadShaderConstantF4Pointer(ctx.r3.u32, 1, 96, 4, ctx.r7.u32, ctx.r8.u32);
 }
 BANJO_RENUT_HOOK_RAW(sub_827E1F08) {
+  namespace off = ::renut::gpu::native::off;
   // r4 + 4: the game's device object, whose + 4 is the D3DDevice (sub_827E1A18: lwz r6,4(r4); lwz r30,4(r29))
   const auto *context = GuestPtr<const be_u32>(ctx.r4.u32);
   const auto *owner = context ? GuestPtr<const be_u32>(u32(context[1])) : nullptr;
   const u32 device_va = owner ? u32(owner[1]) : 0;
-  const auto d = ::renut::gpu::native::DeviceAt(device_va);
-  __imp__sub_827E1F08(ctx, base);
-  if (!d)
+  auto d = ::renut::gpu::native::DeviceAt(device_va);
+  if (!d) {
+    __imp__sub_827E1F08(ctx, base);
     return;
-  const u32 ring = d.W(::renut::gpu::native::off::Ring);  // the last dword written
-  const auto *packet = ring > 12 ? GuestPtr<const be_u32>(ring - 12) : nullptr;
+  }
+  // Every device's ring is the one sink (RewindRing), and this game records on several threads at once: another thread's
+  // packets landed over this one before it was read (about one in some ten thousand calls). So the packet goes to this
+  // call's own piece of the guest stack, and the ring stays as it was.
+  const u32 ring = d.W(off::Ring), guarantee = d.W(off::RingGuarantee);
+  const u32 r1 = ctx.r1.u32, scratch = r1 - 0x40;  // the first dword is written at + 4
+  ctx.r1.u64 = r1 - 0x80;
+  d.SetW(off::Ring, scratch);
+  d.SetW(off::RingGuarantee, scratch + 0x30);  // never a KickOff
+  __imp__sub_827E1F08(ctx, base);
+  const u32 end = d.W(off::Ring);
+  ctx.r1.u64 = r1;
+  d.SetW(off::Ring, ring);
+  d.SetW(off::RingGuarantee, guarantee);
+  if (end == scratch)  // no packet: the game's bone buffer is full (sub_827E1A18 gave 0)
+    return;
+  const auto *packet = GuestPtr<const be_u32>(end - 12);
   static uint32_t logged = 0;
-  if ((!packet || !::renut::gpu::native::LoadAluConstantPacket(device_va, packet)) && logged < 8) {
+  if ((end != scratch + 16 || !::renut::gpu::native::LoadAluConstantPacket(device_va, packet)) && logged < 8) {
     ++logged;
-    RGPU_WARN("[ac1] sub_827E1F08 left no constant packet at {:08X}", ring);
+    RGPU_WARN("[ac1] sub_827E1F08's constant packet not taken ({} bytes, device {:08X}): {:08X} {:08X} {:08X} {:08X}",
+              end - scratch, device_va, u32(packet[0]), u32(packet[1]), u32(packet[2]), u32(packet[3]));
   }
 }
 RENUT_D3DQUERY_GETDATA_HOOK(sub_82152188);  // ac1-nx: D3DQuery_GetData

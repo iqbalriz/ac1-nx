@@ -649,6 +649,7 @@ void EndExport(Device device, u32 index, u32 resource, u32 flags);
 // physical address as GetData forms it from a pointer of the query.
 u32 QueryBlockPhysical(u32 pointer);
 bool AnswerOcclusionQuery(u32 query);
+void KeepOcclusionAnswer(u32 query, u32 data);  // ac1-nx: see d3d/hooks/state.cpp
 // Port 395 (Gears-NX, renut_occlusion_real): a port's D3DQuery_Issue hook (d3d/hooks/state.cpp RENUT_D3DQUERY_ISSUE_HOOK).
 void NoteOcclusionIssue(u32 query, u32 flags);
 // pgr3-nx (2026-12-01): the newest of a query's pairs the GPU has written, in guest samples (d3d/hooks/state.cpp).
