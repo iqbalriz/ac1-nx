@@ -50,6 +50,31 @@ and spongebob-nx were. The game's files are never in this repository and are nev
 - **Shader constants loaded by the GPU**: the game writes LOAD_ALU_CONSTANT packets for its bones (sub_827E1F08) and for
   pixel constants 96-99 (sub_8214F328). Renut runs no packets, so the hooks copy the constants into the device.
 - Vertex declarations: the game's helper (sub_827AB0D8) is hooked; SetVertexDeclaration is inlined (device +11812).
-- Occlusion queries: the state byte is at +16 in this XDK (1 ended, 2 begun), not bit 0x40 of +20.
+- Occlusion queries: the state byte is at +16 in this XDK (1 ended, 2 begun), not bit 0x40 of +20. The game draws a depth
+  pass with a query an object (sub_82136E80, r9 = 1), then leaves out of the main pass every object with 5 % or less of
+  its samples passed (0x8206AD3C). See "Found on the first runs".
 - Not linked or inlined: Present (the game calls Swap), AddRef / thread ownership, InsertCallback, DrawVertices,
   DrawIndexedVerticesUP, buffer creators and locks, the export pair.
+
+## Found on the first runs (2026-12-22, PC)
+
+The game boots, plays its movies, and runs from the title through a new game into the tutorial's areas.
+
+1. **Two functions the code generation missed**, reached only through vtables: 0x828BCE00 and 0x828BCE08 ("Call to invalid
+   or unregistered function" 1.3 s in). Registered by hand in `app/src/renut_branch_thunks.cpp` until the next full code
+   generation takes them from `app/overrides.toml`.
+2. **91 shaders in the executable** were not in the first shader set: a black picture.
+3. **Pixel shaders created past the hook**: sub_827AACB0 has XGRegisterPixelShader inlined, so Renut never heard of the
+   shaders: a white picture. It is hooked now (d3d/hooks/shader.cpp).
+4. **The bones' constants were never read**: the device is one step further in (context +4, then +4).
+5. **An empty main pass**: the game's D3DQuery_GetData ends by putting 1 over the samples passed when the device has no
+   hardware (Flags1 bit 2, which Renut sets). 1 of 1,000 samples is under the 5 % above, so every object was hidden. The
+   hook puts the answer back (KeepOcclusionAnswer). Any game that compares the count, not just "not 0", needs this.
+6. **The recording threads share one ring** (RewindRing gives every device the same sink), so a hook that reads back what
+   the game wrote there can read another thread's packet. sub_827E1F08's hook gives the call its own piece of the stack.
+
+Not a fault: a band about 25 pixels wide at the right edge and 9 at the bottom in the tutorial. It is the game's double
+vision (pixel shader 83ca8324b0bffdfb): a shifted copy blended in, with the border address mode, so black outside.
+
+Diagnosing: RenderDoc 1.46 attaches to the PC program on Vulkan, but both ways of triggering a capture gave none. What
+worked: `banjo_renut_diag_draw_log_s`, `banjo_renut_diag_skip_shaders`, and `banjo_renut_diag_show_texture` with a list.

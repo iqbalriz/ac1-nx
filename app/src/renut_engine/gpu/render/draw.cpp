@@ -8020,8 +8020,9 @@ ReuseRing g_reuse_fetch, g_reuse_textures;
     }
     const TextureFetch &fetch = *fetch_in;
     if (DrawLogFrameLocked(TextureFrameLocked())) [[unlikely]]  // port 608 (kanelynch-nx): what the next draw samples
-      RGPU_INFO("[drawlog] frame {} sample slot {} texture {:08X} (data at {:08X})", TextureFrameLocked(), r, texture_va,
-                u32(fetch.BasePage()) << 12);
+      RGPU_INFO("[drawlog] frame {} sample slot {} texture {:08X} (data at {:08X}), fetch {:08X} {:08X} {:08X} {:08X} {:08X} {:08X}",
+                TextureFrameLocked(), r, texture_va, u32(fetch.BasePage()) << 12, u32(fetch.dword[0]), u32(fetch.dword[1]),
+                u32(fetch.dword[2]), u32(fetch.dword[3]), u32(fetch.dword[4]), u32(fetch.dword[5]));
     const auto *header = SlotHeader(texture_va);  // sasrt-nx (2026-10-29, sasrt_renut_texture_memo_fetch_only)
     const bool memo = banjo::renut_gpu::CpuMemosOn() && header;
     if (all_memo && !memo)
