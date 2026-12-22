@@ -86,6 +86,8 @@
 "0x828BCDC8" = { }  # 2 instructions, pointer at 0x820D6CB0
 "0x828BCDD8" = { }  # 2 instructions, pointer at 0x820D6CD4 (+1 more)
 "0x828BCDE0" = { }  # 2 instructions, pointer at 0x820D6CF0
+"0x828BCE00" = { }  # `addi r3,r3,-16` + `b sub_828BBD90`, pointer at 0x820D6CDC (stopped the first boot)
+"0x828BCE08" = { }  # 7 instructions, pointer at 0x82000CC0 (+2 more) (stopped the first boot)
 "0x828BFCF8" = { }  # 2 instructions, pointer at 0x820D6E08
 "0x828BFD08" = { }  # 2 instructions, pointer at 0x820D6DE0
 "0x828BFD30" = { }  # 2 instructions, pointer at 0x820D6DC0
