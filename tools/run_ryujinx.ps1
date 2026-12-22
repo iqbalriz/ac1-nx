@@ -7,10 +7,10 @@
 param([int]$Seconds = 240, [string]$Name = "emu", [string]$Toml = "", [double]$MinCommitGB = 12, [string]$Build = "switch")
 $root = Split-Path -Parent $PSScriptRoot
 $ryu = "E:\Ports\Xbox Recomp\New folder\ryu-data\Ryujinx.exe"  # kanelynch-nx: this PC's Ryubing build
-$data = "E:\Ports\Xbox Recomp\New folder\ryu-data\spongebob"  # spongebob-nx: this port's Ryujinx data folder
+$data = "E:\Ports\Xbox Recomp\New folder\ryu-data\ac1"  # ac1-nx: this port's Ryujinx data folder
 # Ryujinx starts an NRO without argv: the app then takes REX_SWITCH_FALLBACK_EXE (app/CMakeLists.txt) as its own path.
-$sd = Join-Path $data "sdcard\switch\spongebob-nx"
-$nro = Join-Path $sd "spongebob-nx.nro"
+$sd = Join-Path $data "sdcard\switch\ac1-nx"
+$nro = Join-Path $sd "ac1-nx.nro"
 $out = Join-Path $root "out\emu_runs\$Name"
 if (Get-Process -Name Ryujinx -ErrorAction SilentlyContinue) { Write-Output "a Ryujinx is running (another port's?): not starting"; exit 2 }
 $os = Get-CimInstance Win32_OperatingSystem
@@ -20,7 +20,7 @@ $built = Join-Path $root "app\out\$Build\renut.nro"
 if (-not (Test-Path $built)) { Write-Output "no NRO at $built"; exit 4 }
 Copy-Item $built $nro -Force
 # ilomilo-nx (2026-11-25; renut-ultimate port 291): the SD's own toml is put back after the run.
-$sdToml = Join-Path $sd "spongebob.toml"
+$sdToml = Join-Path $sd "ac1.toml"
 $savedToml = Join-Path $root "out\emu_sd_toml_saved.toml"
 # Port 983 (tools/emu_toml_check.py): a test toml with keys inside an [input_pN] table (after its header, so not read) is
 # refused before the SD's toml changes; renut_prefetch_selftest = false goes above its first table unless it sets the key.

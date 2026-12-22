@@ -4,7 +4,7 @@ user's replacement for sys-botbase (which froze their console when installed). I
 JSON-RPC over HTTP; no Claude config change, no token.
 
 Only what a port run needs is reachable from here: screenshots, button presses, sticks, the SD card's listing, reading,
-hashing and uploading. Every SD path must lie in the port's folder (--root, default /switch/spongebob-nx), except
+hashing and uploading. Every SD path must lie in the port's folder (--root, default /switch/ac1-nx), except
 listing and reading, which may also look at the folder's parent (to see the card). Nothing is deleted; the tool's
 system calls (sleep, restart, power off, uninstall, DNS, clock, theme, airplane mode, tokens) are not offered.
 
@@ -29,7 +29,7 @@ import sys
 import urllib.request
 
 HOST = os.environ.get('SPONGEBOB_CONSOLE', '')  # the console's address: --host IP or SPONGEBOB_CONSOLE
-ROOT = '/switch/spongebob-nx'
+ROOT = '/switch/ac1-nx'
 
 
 def call(name, args, timeout=600):
