@@ -22,6 +22,15 @@ and spongebob-nx were. The game's files are never in this repository and are nev
   times): the installer can keep one.
 - The shader scan (`tools/ac1_shader_scan.py`) finds **17,227** distinct shaders in the archives (4,672 vertex, 12,555
   pixel), far more than the earlier ports'.
+- **The executable holds 91 more shaders** (101 containers from 0x8206E658 on; 16 vertex, 75 pixel), none of them in the
+  archives: 17,318 in all. The first PC build (2026-12-22) lacked them. After a new image always scan it too:
+  `tools/ac1_shader_scan.py --image out/renut_image.bin --out out/renut_shader_dump`.
+- `tools/ac1_shader_records.py` finds the archives' 17,227 in 56 of the 443 runs that hold shaders (137 MB of the disc's
+  files, 216 MB unpacked): what the web installer reads.
+- Movies: 14 Bink files; four hold video (DemoIntro 100.8 s and UBI_LOGO 8.6 s, each at 29.97 fps and, in Pal50/, 25 fps;
+  1280x720, 8 to 12 Mbit/s, four sound tracks), ten are two-frame stills (the notices, by language).
+- `Data360_StreamedSounds1.forge` is a byte-identical copy of `Data360_StreamedSounds.forge` (469 MB). The game opens both
+  names, so both are installed for now.
 - A forge LZX chunk may end in an uncompressed block of odd length without the pad byte libmspack skips.
 
 ## Renut at this game's Direct3D (`tools/ac1_renut_remap.py`)
