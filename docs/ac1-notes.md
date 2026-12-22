@@ -15,11 +15,9 @@ and spongebob-nx were. The game's files are never in this repository and are nev
 
 - One XEX, no title update and no DLC. Base 0x82000000, entry 0x828E4700, code 0x82130000-0x82BA58C4.
 - XDK 2.0.6274, **D3D9LTCG** and XAUDLTCG: Direct3D functions are specialised to this game's calls.
-- 22 `.forge` archives (LZX runs; `tools/ac1_forge.c` reads them) and 13 Bink movies.
+- 22 `.forge` archives (LZX runs; `tools/ac1_forge.c` reads them) and 14 Bink files.
 - **The streamed sounds are all XMA** (format tag 0x0165 in the `BAO` headers; the entries without a header are whole
   2,048-byte packets): counted over both kinds of archive (477 and 5,979 entries). So the installer has no Opus step.
-- `Data360_StreamedSounds1.forge` is byte for byte `Data360_StreamedSounds.forge` (469 MB twice, for the disc's seek
-  times): the installer can keep one.
 - The shader scan (`tools/ac1_shader_scan.py`) finds **17,227** distinct shaders in the archives (4,672 vertex, 12,555
   pixel), far more than the earlier ports'.
 - **The executable holds 91 more shaders** (101 containers from 0x8206E658 on; 16 vertex, 75 pixel), none of them in the
