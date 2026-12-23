@@ -19,3 +19,9 @@
 829BF5D0 id=82C111C0 exact=r3   # C runtime memcpy, N&B's 82C111C0 words (332 words)
 829BF480 id=82C116F0   # C runtime memset, Katamari's 827E7A40 words (40 words)
 829BF300 id=82424250 exact=r3   # C runtime memmove, Bangai-O's 82424250 words (47 words)
+# ac1-nx (2026-12-23): the sound thread's three large pieces and XMemCpy (town, run 2's sampled profile: 5.1, 4.1, 1.95 and
+# 0.9 ms a frame). Bit for bit the game's own code on random memory: tools/tests/ac1_audio_natives (PC).
+828B8DA8 id=rex_XAudioMixFrameBufferChannel   # XAudio's ramped channel mix, banjo-nx's native of the same loop
+828B51E8 inexact   # XAudio's reverb, pgr4-nx's native adapted (ac1_hand_reverb.h)
+828CF3E0 inexact   # XAudio's 16-bit mono sample-rate converter (ac1_hand_resample.h)
+82130C60 inexact   # XMemCpy, pgr4-nx's native without the frame's words (ac1_hand_xmemcpy.h)

@@ -35,6 +35,9 @@
 // read every other source's addresses as hooked functions; these four are hooked, by app/src/cpu/hot/localized.txt).
 #pragma once
 
+#include <algorithm>
+#include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -82,7 +85,10 @@ enum : uint32_t {
   kFlush = 3,
   kAudioFilter = 4,
   kXAudioMix = 5,
-  kNatives = 6
+  kReverb = 6,    // ac1-nx: ac1_hand_reverb.h
+  kResample = 7,  // ac1-nx: ac1_hand_resample.h
+  kXMemCpy = 8,   // ac1-nx: ac1_hand_xmemcpy.h
+  kNatives = 9
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -871,5 +877,10 @@ template <class S>
   return n_82C111C0::Native(ctx, base, s);
 }
 }  // namespace n_82424250
+
+// ac1-nx (2026-12-23): this game's sound thread.
+#include "cpu/hot/ac1_hand_reverb.h"
+#include "cpu/hot/ac1_hand_resample.h"
+#include "cpu/hot/ac1_hand_xmemcpy.h"
 
 }  // namespace banjo::hand

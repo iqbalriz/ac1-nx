@@ -45,3 +45,8 @@ banjo_forwarder_program_id = ""
 # core 3 and may move to the others. Without a four-core launch (no core 3) both do nothing.
 banjo_system_core_xma = true
 switch_thread_cores = "TaskThread5=0xF@3"
+
+# The game's own hidden-object queries answered with the real counts: what stood behind walls was drawn before (all
+# "visible"). Town, same spot: 14.69 -> 16.46 fps (console tests C / D 2026-12-23, D on a newer PGO build too), 53 % of
+# the queries hidden; no late or missing objects seen while moving (the user's word).
+renut_occlusion_real = true

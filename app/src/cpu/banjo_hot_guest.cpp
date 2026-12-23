@@ -301,6 +301,17 @@ REXCVAR_DEFINE_BOOL(banjo_hand_xaudio_mix, true, "Banjo/Enhancements",
                     "the same vector multiplies and adds, sixteen samples a step with no store-card mark per vector "
                     "(one for the range); checked by the guard of the router's hook")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_reverb, true, "AC1/Enhancements",
+                    "Hand-written native of XAudio's reverb (sub_828B51E8 and its stages; from pgr4-nx's): the same "
+                    "samples, bit for bit (tools/tests/ac1_audio_natives_test)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_xmemcpy, true, "AC1/Enhancements",
+                    "Hand-written native of the XDK's XMemCpy (sub_82130C60): one copy and one store-card pass")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_resample, true, "AC1/Enhancements",
+                    "Hand-written native of XAudio's 16-bit mono sample-rate converter (sub_828CF3E0): the same samples, "
+                    "bit for bit (tools/tests/ac1_audio_natives_test)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 
 // Port 438 (2026-11-30; Theft4-NX's theft4_merged_loads_verify, its U31 c2a5bf5): the PC test of the copies' merged
@@ -360,16 +371,21 @@ uint8_t g_state[kNatives] = {};
 
 namespace {
 constexpr const char* kNames[kNatives] = {"memcpy", "memset", "constant writers", "state flush writers",
-                                          "XAudio voice filter", "XAudio channel mix"};
+                                          "XAudio voice filter", "XAudio channel mix", "XAudio reverb",
+                                          "XAudio sample-rate converter", "XMemCpy"};
 constexpr const char* kKeys[kNatives] = {"banjo_hand_memcpy", "banjo_hand_memset", "banjo_hand_constants",
                                          "banjo_hand_state_flush", "banjo_hand_audio_filter",
-                                         "banjo_hand_xaudio_mix"};
+                                         "banjo_hand_xaudio_mix", "ac1_hand_reverb", "ac1_hand_resample",
+                                         "ac1_hand_xmemcpy"};
 bool Own(uint32_t which) {
   return which == kMemcpy           ? bool(REXCVAR_GET(banjo_hand_memcpy))
          : which == kMemset         ? bool(REXCVAR_GET(banjo_hand_memset))
          : which == kConstants      ? bool(REXCVAR_GET(banjo_hand_constants))
          : which == kFlush          ? bool(REXCVAR_GET(banjo_hand_state_flush))
          : which == kAudioFilter    ? bool(REXCVAR_GET(banjo_hand_audio_filter))
+         : which == kReverb         ? bool(REXCVAR_GET(ac1_hand_reverb))
+         : which == kResample       ? bool(REXCVAR_GET(ac1_hand_resample))
+         : which == kXMemCpy        ? bool(REXCVAR_GET(ac1_hand_xmemcpy))
                                     : bool(REXCVAR_GET(banjo_hand_xaudio_mix));
 }
 // banjo_hot_count: calls by size, bucket 0 = size 0, bucket k = sizes [2^(k-1), 2^k).

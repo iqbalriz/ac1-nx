@@ -7,3 +7,8 @@
 829BF5D0 C runtime memcpy (hand-written native, banjo-nx's)
 829BF480 C runtime memset (hand-written native, banjo-nx's)
 829BF300 C runtime memmove (hand-written native, bangaio-nx's)
+# ac1-nx (2026-12-23): the hooks of the sound thread's natives and XMemCpy (hand.txt).
+828B8DA8 XAudio's ramped channel mix (hand-written native, banjo-nx's)
+828B51E8 XAudio's reverb (hand-written native, pgr4-nx's adapted)
+828CF3E0 XAudio's sample-rate converter (hand-written native)
+82130C60 XMemCpy (hand-written native, pgr4-nx's adapted)
