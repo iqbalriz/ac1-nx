@@ -181,6 +181,9 @@ int Compare(const char* what, uint32_t calls, void (*make)(PPCContext&, uint32_t
     std::memcpy(after.data(), base + kData, kSize);
     std::memcpy(base + kData, before.data(), kSize);
     W(kStack + 0x8000 + 20, 0xDEADBEEF);
+    // The dead stack below the caller, where the game's run has just left its frame: garbage, or a native reading a value it
+    // never wrote finds the game's (the reverb did: a full-scale buzz on the console, 2026-12-24).
+    for (uint32_t k = 0x100; k < 0x8000; k += 4) W(kStack + k, 0xBEBEBEBE);
     b.fpscr.setcsr(b.fpscr.csr);
     t0 = C::now();
     const bool ran = native(b, base);

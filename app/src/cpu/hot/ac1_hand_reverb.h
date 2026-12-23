@@ -2542,22 +2542,28 @@ inline bool Run(PPCContext& __restrict ctx, uint8_t* base) {
     auto ld = [&](u32 a) {
       return simde_mm_castsi128_ps(REX_BSWAP128(simde_mm_load_si128((simde__m128i*)::banjo::hot::Raw(base, a))));
     };
+    // ac1-nx (2026-12-24): the late signal and the tails from this native's own image (the guest frame is never written here:
+    // read from it, the mix played whatever the stack held, a full-scale buzz). Host floats, first sample in the last lane.
+    auto own = [&](u32 a) {
+      const simde__m128 v = simde_mm_loadu_ps(c.At(int32_t(a - F)));
+      return simde_mm_shuffle_ps(v, v, SIMDE_MM_SHUFFLE(0, 1, 2, 3));
+    };
     auto st4 = [&](u32 a, simde__m128 v) {
       simde_mm_store_si128((simde__m128i*)::banjo::hot::Raw(base, a), REX_BSWAP128(simde_mm_castps_si128(v)));
     };
     simde__m128 v1{}, v2{}, v3{}, v4{};
     for (u32 i = 0; i < 32; ++i) {
       const u32 b = 32 * i;
-      simde__m128 v10 = simde_mm_mul_ps(v0, ld(al5 + 16 + b));
-      simde__m128 v9 = simde_mm_mul_ps(v0, ld(ar5 + b));
-      simde__m128 v11 = simde_mm_mul_ps(v0, ld(al5 + b));
-      simde__m128 v8 = simde_mm_mul_ps(v0, ld(ar5 + 16 + b));
+      simde__m128 v10 = simde_mm_mul_ps(v0, own(al5 + 16 + b));
+      simde__m128 v9 = simde_mm_mul_ps(v0, own(ar5 + b));
+      simde__m128 v11 = simde_mm_mul_ps(v0, own(al5 + b));
+      simde__m128 v8 = simde_mm_mul_ps(v0, own(ar5 + 16 + b));
       const simde__m128 v7in = ld(il + 16 + b), v6in = ld(ir + b), v5 = ld(il + b);
       v4 = ld(ir + 16 + b);
-      v3 = simde_mm_mul_ps(v12, ld(al6c + b));
-      v2 = simde_mm_mul_ps(v12, ld(al6c + 16 + b));
-      v1 = ld(ar6c + b);
-      const simde__m128 v31 = ld(ar6c + 16 + b);
+      v3 = simde_mm_mul_ps(v12, own(al6c + b));
+      v2 = simde_mm_mul_ps(v12, own(al6c + 16 + b));
+      v1 = own(ar6c + b);
+      const simde__m128 v31 = own(ar6c + 16 + b);
       v10 = REX_VMADDFP(v13, v7in, v10);
       v9 = REX_VMADDFP(v13, v6in, v9);
       v11 = REX_VMADDFP(v13, v5, v11);
