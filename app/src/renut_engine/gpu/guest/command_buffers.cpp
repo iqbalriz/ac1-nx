@@ -2433,6 +2433,30 @@ const StackHeaderSet *StackHeadersOf(const HostCommandBuffer &buffer, size_t op_
   return it != list.end() && it->first == op_index ? &it->second : nullptr;
 }
 
+// ac1-nx (2026-12-23, banjo_renut_diag_fast_census): which state tags (m_Pending word 2's bits) the game's inline code
+// leaves at the ops, and the sets that come most, for ssasr_tags_narrow_map (its own census counts staged draws only).
+void NoteStateTags(const uint64_t (&tags)[3], uint64_t only_tagged) {
+  static std::mutex mutex;
+  static std::unordered_map<uint64_t, u32> sets;
+  static uint64_t ops = 0, wide = 0, fetch = 0, chunks = 0;
+  std::lock_guard lock(mutex);
+  ++sets[tags[0]];
+  wide += (tags[2] | (tags[1] >> 32)) != 0;
+  fetch += u32(tags[1]) != 0;
+  chunks += uint64_t(std::popcount(only_tagged));
+  if (++ops % 500000)
+    return;
+  std::vector<std::pair<u32, uint64_t>> top;
+  for (const auto &[set, n] : sets)
+    top.emplace_back(n, set);
+  std::sort(top.rbegin(), top.rend());
+  std::string text;
+  for (size_t i = 0; i < top.size() && i < 12; ++i)
+    text += fmt::format(" {:016X} x{}", top[i].second, top[i].first);
+  RGPU_INFO("[renut] state tags at the recorded ops: {} ops, {} with a misc tag, {} with a fetch tag, {:.1f} chunks an op "
+            "marked by tags alone; {} sets:{}", ops, wide, fetch, double(chunks) / double(ops), sets.size(), text);
+}
+
 Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
   ::renut::gpu::census::Scope census_scope(::renut::gpu::census::kNewOp);  // blur-nx (2026-11-17)
   const u32 command_buffer = RecordingBuffer(device_va);
@@ -2573,9 +2597,15 @@ Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
     changed = fast_chunks ? ChangedChunks(bytes, set.shadow) : (ChangedChunksReference(bytes, set.shadow), kAllChunks);
   }
   }  // port 557: not first_copied
-  NoteSetWordsOf(buffer, set, bytes, first ? kAllChunks : changed);  // blur-nx (2026-11-13): the changed chunks' blocks
+  // ac1-nx (2026-12-23): only BuildInheritRuns reads set_words, and only with banjo_renut_replay_inherits (kInitOnly):
+  // without it the scan and the Begin image are not made (they were made at every op for nothing). Exact.
+  static const bool set_words_read = REXCVAR_GET(banjo_renut_replay_inherits) || REXCVAR_GET(banjo_renut_set_words_verify);
+  if (set_words_read)
+    NoteSetWordsOf(buffer, set, bytes, first ? kAllChunks : changed);  // blur-nx (2026-11-13): the changed chunks' blocks
   TagCounts &counts = set.counts;
   static const bool census = REXCVAR_GET(banjo_renut_diag_fast_census);
+  if (census) [[unlikely]]
+    NoteStateTags(tags, tag_chunks & ~setter_marked & kAllChunks);
   if (census && from_marks && !first_copied) {  // port 557: a copied first op is not a compare
     const uint64_t inline_only = changed & ~setter_marked;
     const uint64_t by_setter = changed & setter_marked;
@@ -3898,7 +3928,10 @@ void BeginRecording(u32 device_va, u32 command_buffer_va) {
   if (const auto *device = GuestPtr<const d3d::Device>(device_va)) {
     set.vs = u64(device->m_Pending[0]);
     set.ps = u64(device->m_Pending[1]);
-    std::memcpy(set.begin_image, device, sizeof(set.begin_image));
+    static const bool set_words_read =  // ac1-nx (2026-12-23): see NewOp
+        REXCVAR_GET(banjo_renut_replay_inherits) || REXCVAR_GET(banjo_renut_set_words_verify);
+    if (set_words_read)
+      std::memcpy(set.begin_image, device, sizeof(set.begin_image));
   }
 }
 

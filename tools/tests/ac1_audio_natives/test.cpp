@@ -1,12 +1,19 @@
 // ac1-nx (2026-12-23): the sound thread's hand-written natives (app/src/cpu/hot/ac1_hand_reverb.h, ac1_hand_resample.h, and the
 // ramped mix of banjo_hand_natives.h, ac1_hand_xmemcpy.h) against the game's own generated code (extract.py), on the same random guest memory:
-// every byte outside the callee's dead stack frame is compared. build_run.sh builds and runs it.
+// every byte outside the callee's dead stack frame is compared. build_run.py builds and runs it (the PC build), build_run_arm.py the Switch build's code.
 //   test.exe <image> <reverb calls> <resample calls> <mix calls> [seed]
 // The room generator is tabletennis-nx's (natives/tabletennis/check, GPL-3.0).
 #include "cpu/banjo_hot_prelude.h"
 
 #define _CRT_SECURE_NO_WARNINGS
+#ifdef _WIN32
 #include <windows.h>
+static uint8_t* ReserveGuest() { return (uint8_t*)VirtualAlloc(nullptr, 0x100010000ull, MEM_RESERVE, PAGE_READWRITE); }
+static void CommitGuest(uint8_t* at, size_t size) { VirtualAlloc(at, size, MEM_COMMIT, PAGE_READWRITE); }
+#else  // the console's compiler, run by qemu-aarch64 (arm_host.cpp, build_run_arm.py)
+uint8_t* ReserveGuest();
+static void CommitGuest(uint8_t*, size_t) {}
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -156,6 +163,10 @@ int Compare(const char* what, uint32_t calls, void (*make)(PPCContext&, uint32_t
   for (uint32_t i = 0; i < calls; ++i) {
     static PPCContext a, b;
     std::memset((void*)&a, 0, sizeof a);
+#ifndef _WIN32
+    static const PPCContext fresh{};  // its ring pointers
+    a = fresh;
+#endif
     a.fpscr.csr = a.fpscr.getcsr();
     a.r1.u64 = kStack + 0x8000;
     a.r13.u64 = kStack;
@@ -202,11 +213,11 @@ int Compare(const char* what, uint32_t calls, void (*make)(PPCContext&, uint32_t
 
 int main(int argc, char** argv) {
   if (argc < 5) return 2;
-  base = (uint8_t*)VirtualAlloc(nullptr, 0x100010000ull, MEM_RESERVE, PAGE_READWRITE);
-  VirtualAlloc(base, 0x200000, MEM_COMMIT, PAGE_READWRITE);  // the store cards
-  VirtualAlloc(base + kData, kSize + 0x10000, MEM_COMMIT, PAGE_READWRITE);
-  VirtualAlloc(base + kStack, kStackLen, MEM_COMMIT, PAGE_READWRITE);
-  VirtualAlloc(base + 0x82000000, 0x2000000, MEM_COMMIT, PAGE_READWRITE);
+  base = ReserveGuest();
+  CommitGuest(base, 0x200000);  // the store cards
+  CommitGuest(base + kData, kSize + 0x10000);
+  CommitGuest(base + kStack, kStackLen);
+  CommitGuest(base + 0x82000000, 0x2000000);
   FILE* f = std::fopen(argv[1], "rb");
   if (!f) return 2;
   std::fread(base + 0x82000000, 1, 0x2000000, f);

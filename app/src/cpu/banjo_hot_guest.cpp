@@ -303,14 +303,14 @@ REXCVAR_DEFINE_BOOL(banjo_hand_xaudio_mix, true, "Banjo/Enhancements",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(ac1_hand_reverb, true, "AC1/Enhancements",
                     "Hand-written native of XAudio's reverb (sub_828B51E8 and its stages; from pgr4-nx's): the same "
-                    "samples, bit for bit (tools/tests/ac1_audio_natives_test)")
+                    "samples, bit for bit (tools/tests/ac1_audio_natives)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(ac1_hand_xmemcpy, true, "AC1/Enhancements",
                     "Hand-written native of the XDK's XMemCpy (sub_82130C60): one copy and one store-card pass")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(ac1_hand_resample, true, "AC1/Enhancements",
                     "Hand-written native of XAudio's 16-bit mono sample-rate converter (sub_828CF3E0): the same samples, "
-                    "bit for bit (tools/tests/ac1_audio_natives_test)")
+                    "bit for bit (tools/tests/ac1_audio_natives)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 
