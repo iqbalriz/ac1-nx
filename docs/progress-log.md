@@ -126,3 +126,7 @@
   user's word is still to come.
 - Where the CPU goes (run 2's sampled profile, before the PGO build): the game's own code about 100 ms a frame, flat; the
   sound mixer (828B89D0, 828B51E8, 828CF3E0) 10; the recording of draws (NewOp) 6.7; the render thread was 35, now 27.
+- 2026-12-24, sound natives and the recorder. Hand-written natives of the sound thread's three large pieces (reverb sub_828B51E8 from pgr4-nx's, sample-rate converter sub_828CF3E0, ramped mix sub_828B8DA8) and XMemCpy (sub_82130C60). Bit for bit the generated code on random memory: PC build (36,000 reverbs, 48,000 of each other) and devkitA64's code under qemu-aarch64 (16,000 reverbs, 40,000 of each other): `tools/tests/ac1_audio_natives`. AC1's reverb differs from PGR4's in two places: the low-pass loop is 8x unrolled (position 0 fuses x * (gain * (1 - a))), and the late sums add taps 6 / 13 before 26 / 19.
+- NewOp: the "words set" scan and the Begin image are made only with banjo_renut_replay_inherits, their only reader (off here).
+- State tags not narrowed (ssasr_tags_narrow): 19.8 chunks marked an op, 5.0 changed, but nearly every op carries 5 to 9 tags at once (bits 6, 9, 18, 19, 27, 28, 37, 38), each to be traced through the game's inline setters; worth about 0.3 ms a frame at most.
+- NRO 7f5f3ea1 (PGO + LTO, gen1's profile): fixed_ctx_check 53,690 functions, 0 bad; Ryujinx emu12: town picture complete, no new errors, 53 % of the queried objects hidden. Not yet measured on the console.
