@@ -436,6 +436,7 @@ def main():
         # direct_calls.py (above) has already sent the callers of those functions through their hooks.
         # 2026-10-22: and the bulk list (app/src/cpu/hot/localized_bulk.txt, from the console profiles: tools/switch_hot_bulk.py).
         run(tool('localize_native.py'), '--gen', gen, '--list', '--bulk')
+        run(tool('ac1_query_object.py'), '--gen', gen)  # ac1-nx (2026-12-23): whose occlusion query a lookup gives
         # Port 687 (prototype-nx, 2026-11-28; exact): the copies' scalar vpkd3d128 type-2 packs as one NEON call
         # (app/src/cpu/hot/renut_pack.h). The copies are made again by every run of the step above, so RENUT_PACK2101010_OFF=1
         # (skip this step) needs no restore.

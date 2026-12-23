@@ -79,6 +79,8 @@ void RecordResolve(u32 device_va, u32 flags, const ClearRect *source_rect, u32 d
 
 // D3DDevice_RunCommandBuffer on a recording device: records the run.
 void RecordRun(u32 device_va, u32 command_buffer_va);
+// ac1-nx (2026-12-23): D3DQuery_Issue on a recording device (renut_occlusion_real).
+void RecordQueryMark(u32 device_va, u32 query, bool begin);
 // banjo-nx (2026-10-26, banjo_renut_diag_fast_census): replayed recordings against the frame before's; empty when none.
 // (2026-10-29: its own name; it shared render/draw.h's, one definition of the two was linked.)
 std::string ReplayRepeatCensusReport();

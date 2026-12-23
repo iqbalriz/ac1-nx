@@ -21,6 +21,7 @@
 #include "renut_engine/gpu/banjo_renut_tuning.h"  // blur-nx (2026-11-10, port 76; its key 213): OcclusionQueriesOn
 #include "renut_engine/gpu/log.h"
 #include "renut_engine/gpu/render/surfaces.h"  // blur-nx (2026-11-10, port 76; its key 215): NoteSurfaceHeader
+#include "renut_engine/gpu/render/textures.h"  // ac1-nx (2026-12-23): TextureFrameLocked
 #include "renut_engine/gpu/backend/queued.h"  // dmc_devil-nx: FlushDeferredVertices (D3DDevice_EndIndexedVertices_hook)
 // Port 395 (Gears-NX): real occlusion queries (renut_occlusion_real)
 #include "renut_engine/gpu/backend/backend.h"
@@ -580,6 +581,209 @@ void OcclusionReportLocked(u32 index) {
 }
 }  // namespace
 
+// ac1-nx (2026-12-23, renut_occlusion_real): queries issued while a command buffer records. Assassin's Creed draws its
+// depth pass on its job threads with a query around every object (about 1,000 a frame) and, recording the main pass,
+// skips each object whose samples passed are at most 5 % of its total (sub_82136E80). The marks are recorded beside the
+// buffer's ops (guest/command_buffers.cpp query_marks) and become reports when the buffer is replayed: here, on the
+// render thread, a ring of reports of their own. Neighbouring objects share one (an END and the BEGIN right after it
+// count the same), so a frame takes about one report an object.
+// The console waits for the GPU and reads the same frame's count; here the answer is a frame or two old, the newest pair
+// the GPU has written, none from more than kRecMaxAge frames ago (an object that was out of view starts visible). The
+// query objects go round: the same one belongs to another object in the next frame (the first try kept the counts by
+// query, and the ground took a hidden object's). So the counts are kept by the game's object, which sub_8282D4E0 (the
+// lookup of an object's query, right before each Issue and GetData) names: tools/ac1_query_object.py. Only a count of 0 hides: the host counts no total, so an object
+// with a few visible samples, which the console drops under 5 %, stays drawn. Never a wait.
+namespace {
+constexpr u32 kRecReports = 16384, kRecMaxAge = 4;
+struct RecPair {
+  uint64_t begin = 0, end = 0;  // report serials (ring place: % kRecReports)
+  uint64_t frame = 0;
+};
+struct RecQuery {
+  RecPair pairs[3];  // newest first
+  u32 count = 0;
+  uint64_t issued_ns = 0;  // the census's
+};
+struct alignas(64) RecShard {
+  std::mutex mutex;
+  std::unordered_map<u32, RecQuery> queries;
+};
+RecShard g_rec_shards[32];
+RecShard &RecShardOf(u32 query) { return g_rec_shards[(query >> 4 ^ query >> 9) & 31]; }
+std::unique_ptr<plume::RenderQueryPool> g_rec_pool;           // render thread
+std::atomic<const volatile uint64_t *> g_rec_words{nullptr};  // 2 words a report: the count, the timestamp
+std::atomic<uint64_t> g_rec_serial{1}, g_rec_frame{0};
+uint64_t g_rec_last = 0, g_rec_begin = 0;  // render thread: the last report; the open query's BEGIN report
+u32 g_rec_open = 0;                        // render thread: the open query
+// The census: hidden, visible, not in yet, never replayed or too old, nothing drawn in it; reports made and shared.
+std::atomic<uint64_t> g_rec_counts[5], g_rec_made{0}, g_rec_shared{0}, g_rec_age_ns{0}, g_rec_age_n{0};
+std::atomic<uint64_t> g_rec_diag_from{~uint64_t(0)};  // renut_occlusion_diag: from the scene's 200000th answer on
+uint64_t RecNow() {
+  return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                      std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+bool RecSampled(u32 query) { return ((query >> 4) & 63) == 0; }
+
+// The object whose query this thread looked up last, and where the game keeps that query (its word, bit 0 a flag).
+thread_local u32 t_query_object = 0, t_query_slot = 0;
+u32 QueryObjectOf(u32 query) {  // 0: not a query of an object (the sun glare's)
+  const auto *word = t_query_slot ? GuestPtr<const be_u32>(t_query_slot) : nullptr;
+  return word && (u32(*word) & ~1u) == query ? t_query_object : 0;
+}
+
+void NoteRecordedIssue(u32 query) {  // the recording thread, a sample of the queries: for the census alone
+  if (!RecSampled(query))
+    return;
+  RecShard &shard = RecShardOf(query);
+  std::lock_guard lock(shard.mutex);
+  shard.queries[query].issued_ns = RecNow();
+}
+}  // namespace
+
+void NoteQueryObject(u32 object, u32 slot) {
+  t_query_object = object;
+  t_query_slot = slot;
+}
+
+// renut_occlusion_diag's: what each report was for.
+struct RecMeta {
+  uint64_t serial = 0, frame = 0;
+  u32 buffer = 0, op = 0, query = 0;
+  bool begin = false;
+};
+RecMeta g_rec_meta[kRecReports];
+REXCVAR_DEFINE_BOOL(renut_occlusion_diag, false, "Banjo/Renut",
+                    "renut_occlusion_real: log the reports around a query that says hidden while the same object had many "
+                    "samples a frame or two before (the first 60)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+void OcclusionReplayMarkLocked(u32 query, bool begin, bool drawn, u32 buffer, u32 op) {
+#if defined(PLUME_DEKO3D)
+  VideoState &s = State();
+  if (!g_rec_pool) {
+    static bool asked = false;
+    if (asked || !s.device)
+      return;
+    asked = true;
+    g_rec_pool = s.device->createQueryPool(kRecReports);
+    if (g_rec_pool)
+      g_rec_words.store(plume::Deko3DQueryPoolWords(g_rec_pool.get()), std::memory_order_release);
+    RGPU_INFO("[renut] recorded occlusion queries: a ring of {} reports {} (renut_occlusion_real)", kRecReports,
+              g_rec_pool ? "made" : "NOT made");
+  }
+  auto *words = const_cast<volatile uint64_t *>(g_rec_words.load(std::memory_order_relaxed));
+  if (!words || !s.command_list)
+    return;
+  if (drawn || !g_rec_last) {
+    const uint64_t serial = g_rec_serial.load(std::memory_order_relaxed);
+    const u32 at = u32(serial % kRecReports);
+    words[size_t(at) * 2] = 0;
+    words[size_t(at) * 2 + 1] = 0;
+    g_rec_serial.store(serial + 1, std::memory_order_release);
+    banjo::renut_gpu::record::ReportCounter(s.command_list, g_rec_pool.get(), at, 2);  // DkCounter_SamplesPassed
+    g_rec_last = serial;
+    g_rec_meta[at] = {serial, TextureFrameLocked(), buffer, op, query, begin};
+    g_rec_made.fetch_add(1, std::memory_order_relaxed);
+  } else {
+    g_rec_shared.fetch_add(1, std::memory_order_relaxed);
+  }
+  if (begin) {
+    g_rec_open = query;
+    g_rec_begin = g_rec_last;
+    g_occlusion_query_open = true;
+    return;
+  }
+  g_occlusion_query_open = false;
+  if (g_rec_open != query)
+    return;
+  g_rec_open = 0;
+  const uint64_t frame = TextureFrameLocked();
+  g_rec_frame.store(frame, std::memory_order_relaxed);
+  RecShard &shard = RecShardOf(query);
+  std::lock_guard lock(shard.mutex);
+  RecQuery &q = shard.queries[query];
+  q.pairs[2] = q.pairs[1];
+  q.pairs[1] = q.pairs[0];
+  q.pairs[0] = {g_rec_begin, g_rec_last, frame};
+  q.count = std::min<u32>(q.count + 1, 3);
+#else
+  (void)query, (void)begin, (void)drawn, (void)buffer, (void)op;
+#endif
+}
+
+namespace {
+// GetData's answer for a query issued while recording: 0 hidden, else visible.
+u32 RecordedOcclusionSamples(u32 query, u32 visible) {
+  RecQuery q;
+  if (query) {
+    RecShard &shard = RecShardOf(query);
+    std::lock_guard lock(shard.mutex);
+    if (const auto it = shard.queries.find(query); it != shard.queries.end())
+      q = it->second;
+  }
+  const volatile uint64_t *words = g_rec_words.load(std::memory_order_acquire);
+  const uint64_t frame = g_rec_frame.load(std::memory_order_relaxed);
+  u32 samples = visible, why = 3;
+  for (u32 i = 0; words && i < q.count; ++i) {
+    const RecPair &p = q.pairs[i];
+    if (frame > p.frame + kRecMaxAge || g_rec_serial.load(std::memory_order_acquire) - p.begin > kRecReports - 2048)
+      break;
+    if (p.begin == p.end) {
+      why = 4;
+      break;
+    }
+    const volatile uint64_t *a = words + size_t(p.begin % kRecReports) * 2, *b = words + size_t(p.end % kRecReports) * 2;
+    if (!b[1] || !a[1]) {
+      why = 2;
+      continue;
+    }
+    const uint64_t from = a[0], to = b[0];
+    samples = to < from ? visible : u32(std::min<uint64_t>(to - from, 0xFFFFFFFFull));
+    why = samples ? 1 : 0;
+    static const bool diag = REXCVAR_GET(renut_occlusion_diag);
+    if (diag && !samples && i + 1 < q.count && frame > g_rec_diag_from.load(std::memory_order_relaxed)) [[unlikely]] {
+      static std::atomic<uint32_t> logged{0};
+      const RecPair &w = q.pairs[i + 1];
+      const uint64_t was = words[size_t(w.end % kRecReports) * 2] - words[size_t(w.begin % kRecReports) * 2];
+      if (was > 20000 && was < 100000000 && logged.fetch_add(1) < 60) {
+        std::string line;
+        const auto around = [&](const RecPair &r) {
+          for (uint64_t k = r.begin - 3; k <= r.end + 3; ++k) {
+            const RecMeta &m = g_rec_meta[k % kRecReports];
+            const volatile uint64_t *v = words + size_t(k % kRecReports) * 2;
+            line += fmt::format(" [{}{} f{} b{:08X} op{} q{:08X} {} v{} t{}]", k == r.begin || k == r.end ? "*" : "", m.serial,
+                                m.frame, m.buffer, m.op, m.query, m.begin ? "B" : "E", uint64_t(v[0]), uint64_t(v[1]));
+          }
+        };
+        around(p);
+        line += " || before:";
+        around(w);
+        RGPU_INFO("[occl diag] query {:08X}: 0 now, {} before; now frame {}:{}", query, was, frame, line);
+      }
+    }
+    break;
+  }
+  g_rec_counts[why].fetch_add(1, std::memory_order_relaxed);
+  if (q.issued_ns && RecSampled(query)) {
+    g_rec_age_ns.fetch_add(RecNow() - q.issued_ns, std::memory_order_relaxed);
+    g_rec_age_n.fetch_add(1, std::memory_order_relaxed);
+  }
+  static std::atomic<uint32_t> calls{0};
+  const uint32_t call = calls.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (call == 200000)
+    g_rec_diag_from.store(frame, std::memory_order_relaxed);
+  if (call % 50000 == 0) {
+    const uint64_t n = g_rec_age_n.exchange(0), ns = g_rec_age_ns.exchange(0);
+    RGPU_INFO("[renut] recorded occlusion queries (renut_occlusion_real), the last 50000: {} hidden, {} visible, {} not in "
+              "yet, {} without a recent one, {} with nothing drawn (all three visible); {} reports, {} shared; issued "
+              "{:.1f} ms before they were read", g_rec_counts[0].exchange(0), g_rec_counts[1].exchange(0),
+              g_rec_counts[2].exchange(0), g_rec_counts[3].exchange(0), g_rec_counts[4].exchange(0),
+              g_rec_made.exchange(0), g_rec_shared.exchange(0), n ? double(ns) / double(n) / 1e6 : 0.0);
+  }
+  return samples;
+}
+}  // namespace
+
 // D3DQuery_Issue(query, flags), on the game's thread, after the game's own: BEGIN (flags bit 2) hands the query a pair
 // and queues its first report, END (bit 1) its second; the draws between went into the stream in between (the deferred
 // Begin*Vertices ones are flushed first).
@@ -590,8 +794,14 @@ void NoteOcclusionIssue(u32 query, u32 flags) {
   if (!q || QueryBe(q + 4) != 9 || !(flags & 3))
     return;
   const u32 device_va = QueryBe(q);
-  if (IsRecordingCommandBuffer(device_va))
+  if (IsRecordingCommandBuffer(device_va)) {
+    if (const u32 object = QueryObjectOf(query)) {
+      if (flags & 2)
+        NoteRecordedIssue(object);
+      RecordQueryMark(device_va, object, (flags & 2) != 0);
+    }
     return;
+  }
   const volatile uint64_t *words = g_occlusion_words.load(std::memory_order_acquire);
   if (!words) {
     if (!g_occlusion_pool_asked.exchange(true)) {
@@ -816,7 +1026,7 @@ u32 OcclusionSamples(u32 query, u32 fallback) {
   return samples;
 }
 
-bool AnswerOcclusionQuery(u32 query) {
+bool AnswerOcclusionQuery(u32 query, u32 size) {
   if (!banjo::renut_gpu::OcclusionQueriesOn())
     return false;
   u8 *q = GuestPtr<u8>(query);
@@ -826,7 +1036,11 @@ bool AnswerOcclusionQuery(u32 query) {
   // Port 395 (Gears-NX): the GPU's count in the first block and 0 in the rest with renut_occlusion_real; off, 1000 in
   // every block, as before.
   const bool real = RealOcclusionOn();
-  u32 samples = real ? OcclusionSamples(query, kQueryFakeSamples) : kQueryFakeSamples;
+  // ac1-nx (2026-12-23): the 16-byte form (sub_827D4650) is the main pass's test of an object's own query. The 4-byte form
+  // is the sun glare's (sub_827D45A8), whose queries are pooled: visible, as before.
+  u32 samples = !real ? kQueryFakeSamples
+                : size == 16 ? RecordedOcclusionSamples(QueryObjectOf(query), kQueryFakeSamples)
+                             : kQueryFakeSamples;
   bool answered = false;
   for (u32 i = 0; i < blocks; ++i) {
     const u32 pointer = QueryBe(q + 28 + 4 * i);
@@ -880,7 +1094,7 @@ void KeepOcclusionAnswer(u32 query, u32 data) {
 #define RENUT_D3DQUERY_GETDATA_HOOK(subroutine)                                                                   \
   REX_IMPORT(__imp__##subroutine, renut_query_get_data_original_##subroutine, u32(u32, u32, u32, u32));          \
   static u32 renut_query_get_data_##subroutine(u32 query, u32 data, u32 size, u32 flags) {                        \
-    const bool answered = ::renut::gpu::native::AnswerOcclusionQuery(query);                                      \
+    const bool answered = ::renut::gpu::native::AnswerOcclusionQuery(query, size);                                \
     const u32 result = renut_query_get_data_original_##subroutine(query, data, size, flags);                      \
     if (answered && !result)                                                                                      \
       ::renut::gpu::native::KeepOcclusionAnswer(query, data);                                                     \
@@ -1017,6 +1231,8 @@ BANJO_RENUT_HOOK_RAW(sub_827E1F08) {
               end - scratch, device_va, u32(packet[0]), u32(packet[1]), u32(packet[2]), u32(packet[3]));
   }
 }
+// ac1-nx (2026-12-23): called by the generated code after each lookup of an object's query (tools/ac1_query_object.py).
+void ac1_note_query_object(uint32_t object, uint32_t slot) { ::renut::gpu::native::NoteQueryObject(object, slot); }
 RENUT_D3DQUERY_GETDATA_HOOK(sub_82152188);  // ac1-nx: D3DQuery_GetData
 RENUT_D3DQUERY_ISSUE_HOOK(sub_82151F00);  // ac1-nx: D3DQuery_Issue
 

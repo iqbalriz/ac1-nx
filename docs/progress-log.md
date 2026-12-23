@@ -62,3 +62,59 @@
   these are memory). The copy stays.
 - PGO training NRO: E:\ac1pgo\gen1 (build_gen1.bat, 31 min; 114,507,291 bytes, sha256 316250f1...; fixed_ctx_check 52,868
   functions, 0 change x27).
+- Ryujinx, emu5 (the training NRO, the player's save, 420 s): CONTINUE loads the town, right picture, the only error line
+  the known \Device one; pgo/banjo_pgo_1.stream 9.0 MB, merged without an error. A first PGO + LTO build is made from it
+  (E:\ac1pgo\use1; town standing still only), the console session's stream replaces it.
+- The training session on the console (run 5, 22 min, 110 of 130 reports with a heavy scene, 12.6 fps there, no crash, no new
+  error line): banjo_pgo_1.stream 9,931,057 bytes, sha256 1c450fae... (the card's and the copy equal), 620 .gcda files in
+  E:\ac1pgo\pgo-inplace (the emulator's profile kept in pgo-inplace-emu5). Final build: E:\ac1pgo\build_use2.bat -> use2.
+- use1 (from emu5's profile): 86,621,723 bytes, sha256 626f7c7a...; profile check 0 missing, 0 changed; fixed_ctx_check 0.
+- Ryujinx, emu6 (use1, 420 s): town loads, right picture, no new error line. Its render thread there 73 ms a frame against
+  the training NRO's 113 (the emulator, not a measurement of the gain).
+- use1 and ac1_run3C.toml (run3B's keys + a frame diagnostic at 200 s) on the card at the user's word, for test C.
+- The card's save was past the town (the user: controlling Desmond). Saved whole and hash-checked in
+  out/console_test1/save_desmond (GET http://<console>:4150/files?path=... reads binary files intact, unlike autopilot get);
+  the town save (console_test1/renut, 18:24) put on the card for test C. To put back after the test.
+- Test C (run3C, use1 = PGO + LTO + 883 copies, standing at the same spot, 38 reports): 14.63 fps (3B: 13.31), render thread
+  37.0 ms (62.2), GPU 45.1, 0 silent gaps, no new error. The five TaskThreads did not gain (151 ms a frame, 3B 152), nor the
+  sound thread (20). All cores together: 342 % x 68.4 ms = 234 ms a frame at 1020 MHz; 30 fps has 133 ms on four cores. The game
+  code is flat (run 2: 1,722 functions, the top 100 = 53 %); the only block that stands out is the sound mixer, about 10 ms in
+  828B89D0, 828B51E8, 828CF3E0. use1 was trained at this very spot, so use2 should measure about the same here.
+- The whole GPU frame (2,737 marks, none dropped): 45.0 ms at 460.8 MHz; main pass 31.1 ms / 10.7 Mpx, shadow maps 6.9, depth
+  resolves 2.6, resolves 1.8, 320x180 passes 1.5. Largest: PS 1D25FECD836F11D4 8.3 ms (0.93 Mpx, 110 draws), 59D1124C 3.8,
+  4CA0820B 3.2, 01A0001C 2.6. No single fault; the main pass is spread over many shaders.
+- The user (2026-12-23): no overclocking; stock clocks are the target.
+- Next lead: `renut_occlusion_real` (the game's own occlusion queries, answered 1000 samples = visible until now; both hooks
+  are in this port: 82151F00 Issue, 82152188 GetData). deko3d only, so Ryujinx (emu7, with use2) and then the console.
+- use2 (the console session's profile): 86801947 bytes, sha256 f2bc1187...; emu7 = use2 + renut_occlusion_real.
+- emu7 (use2 + renut_occlusion_real, 420 s): town, right picture, no new error line, ~4,270 draws a frame (emu6 ~4,200). The
+  option did nothing: 1,375,000 answers "without a pair", because the game issues every query while a command buffer records,
+  which the port's Issue hook skipped.
+- How the game uses them: the depth pass (sub_82136E80 mode 1, on the job threads) puts a query around every object; the main
+  pass (mode 2) reads it (sub_827D4650, GetData of 16 bytes: passed, total) and skips the object when total is 0 or passed /
+  total is at most 5 %. One query object per object number (sub_8282F630: table 82C36EA4, index at the entry + 8), kept while
+  the object lives; bit 0 of its word = the camera is inside the box, visible. The 4-byte reads (sub_827D45A8) are the sun
+  glare's, from a pool.
+- Recorded queries now work (renut_occlusion_real, still off by default): marks beside the recording's ops (query_marks), at
+  the replay a report each into a ring of 16,384, an END and the BEGIN right after it sharing one; the answer is the newest
+  pair the GPU has written, at most 4 frames old, else visible. Only 0 samples hide (no total on the host, so the console's
+  5 % rule is not copied: more is drawn than on the console, never less, apart from an answer a frame or two old). Merged and
+  sorted draws stop at a mark. The glare's queries stay at 1000, as before.
+- emu8 (the recorded queries, answers kept by query object): 48 % hidden, 3,755 draws a frame, but the ground, the player and
+  the nearest house front were missing in some captures. emu9 (renut_occlusion_diag, the reports logged): the counts are
+  right, they belonged to other objects. The query objects go round: sub_8282D4E0 (the lookup the calls really go to, not
+  sub_8282F630) hands them out one after the other per thread each frame, the object's index -> slot kept in the table at
+  this + 10540. The console reads the same frame's counts (GetData spins until the GPU is done); the port's are 1-4 frames old.
+- Fix: the counts are kept by the game's object (the list entry's first word), taken in a hook of sub_8282D4E0. Its two calls
+  were promoted to __imp__sub_8282D4E0 (renut_recomp.115 / .138): changed by hand to sub_8282D4E0, as code generation does for
+  a hooked function (tools/hook_bypass_check.py after the next generation).
+- emu10: no counts at all (0 reports): the town's copies of sub_82136E80 and sub_8282F678 hold sub_8282D4E0 inline, so the
+  hook was never reached (tools/hook_bypass_check.py does not look into the copies). Instead of the hook,
+  tools/ac1_query_object.py (a step of post_codegen.py, after localize_native.py) writes a call of ac1_note_query_object(object,
+  slot) after each lookup, in the copies and in the originals.
+- emu11 (counts kept by object, 380 s): 53 % hidden, 47 % visible, 0.04 % not in yet, no answer that flipped from many samples
+  to 0; draws a frame in town 4,200 -> 3,610 (-14 %); the picture complete in every town capture. The ground's brightness moves
+  between about 100 and 168 in every run (emu5 to emu11): the game's clouds, not this. The answers are for a still camera; what
+  comes out from behind a wall while moving can be a frame or two late: to look at on the console.
+- For console test D: E:\ac1pgo\use2\renut.nro (86,826,523 bytes, sha256 5e763395...) and ac1_run3D.toml (run3C's +
+  renut_occlusion_real = true).

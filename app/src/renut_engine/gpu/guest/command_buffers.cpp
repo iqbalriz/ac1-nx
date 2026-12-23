@@ -619,12 +619,20 @@ struct HostCommandBuffer {
   // bound as a target, by op index (ascending), with that surface's header as it was then: a recording replays long
   // after its function returned.
   std::vector<std::pair<u32, StackHeaderSet>> stack_headers;
+  // ac1-nx (2026-12-23, renut_occlusion_real): the occlusion queries issued while recording, in order: before which op,
+  // the query object, BEGIN or END (RecordQueryMark). Beside the ops, so that an op's state chain stays as it is.
+  struct QueryMark {
+    u32 op = 0, query = 0;
+    bool begin = false;
+  };
+  std::vector<QueryMark> query_marks;
   void ClearSortPlan() {  // (called where a buffer starts a new recording: the stack headers go with the old ops too)
     sort_runs.clear();
     sort_entries.clear();
     sort_pairs.clear();
     sort_state.store(0, std::memory_order_relaxed);
     stack_headers.clear();
+    query_marks.clear();
     sasrt_kick_ranges.clear();
   }
   // sasrt-nx (2026-12-03, render/draw.h SasrtKickFetchRanges): the recorded draws' vertex fetch ranges, noted for the
@@ -3369,7 +3377,21 @@ struct Scope {
                          !buffer.sort_runs.empty() &&
                          banjo::renut_gpu::g_ab_off.load(std::memory_order_relaxed) != 40;
   size_t sort_cursor = 0;
+  // ac1-nx (2026-12-23): the recorded occlusion queries' reports, each before the op it was issued before (query_marks).
+  const auto &marks = buffer.query_marks;
+  const size_t mark_count = marks.size();
+  size_t mark_next = 0;
+  const auto emit_marks = [&](size_t up_to) {
+    for (bool drawn = true; mark_next < mark_count && marks[mark_next].op <= up_to; ++mark_next) {
+      drawn = drawn || marks[mark_next].op != marks[mark_next - 1].op;
+      native::OcclusionReplayMarkLocked(marks[mark_next].query, marks[mark_next].begin, drawn, command_buffer_va,
+                                         marks[mark_next].op);
+      drawn = false;
+    }
+  };
   for (size_t op_index = 0; op_index < op_count; ++op_index) {
+    if (mark_next < mark_count && marks[mark_next].op <= op_index) [[unlikely]]
+      emit_marks(op_index);
     if (warm_scope.active)
       warm::g_index.store(op_index, std::memory_order_relaxed);  // banjo-nx (2026-11-21): the helper's pace
     if (sort_runs && sort_cursor < buffer.sort_runs.size()) {
@@ -3377,7 +3399,8 @@ struct Scope {
         ++sort_cursor;  // (a merged draw took a run's first op)
       if (sort_cursor < buffer.sort_runs.size() && buffer.sort_runs[sort_cursor].begin == op_index) {
         const SortRun &run = buffer.sort_runs[sort_cursor++];
-        if (SortedRunShadersOk(buffer, run)) {
+        // (ac1-nx: not across a query's report: its draws would leave it)
+        if ((mark_next >= mark_count || marks[mark_next].op >= run.end) && SortedRunShadersOk(buffer, run)) {
           const u8 *arena = buffer.arena.data();
           const SortEntry *entries = buffer.sort_entries.data() + run.first_entry;
           // banjo_renut_shadow_sort_verify: each op's device as recorded (the run applied in order from this one).
@@ -3650,6 +3673,8 @@ struct Scope {
         u32 end = c0.indexed ? c0.start_index + c0.count : c0.start_vertex + c0.count;
         size_t j = op_index + 1;
         for (; j < op_count; ++j) {
+          if (mark_next < mark_count && marks[mark_next].op <= j)  // ac1-nx: not across a query's report
+            break;
           const Op &n = ops[j];
           if (n.kind != OpKind::Draw || n.plain_dirty || n.vs_dirty || n.ps_dirty || n.call.up_vertices != kNoUp ||
               n.call.up_indices != kNoUp)
@@ -3803,6 +3828,8 @@ struct Scope {
       break;
     }
   }
+  if (mark_next < mark_count)
+    emit_marks(~size_t(0));
   SetReplayPredicationLocked(previous_predication);
   if (replayed_draws)
     banjo::renut_gpu::CountDrawSource(1, replayed_draws);
@@ -4185,6 +4212,31 @@ void RecordRun(u32 device_va, u32 command_buffer_va) {
   HostCommandBuffer *buffer = nullptr;
   if (Op *op = NewOp(device_va, OpKind::Run, &buffer))
     op->command_buffer = command_buffer_va;
+}
+
+// ac1-nx (2026-12-23, renut_occlusion_real): a query issued on a recording device: noted before the buffer's next op
+// (query_marks), its report put into the stream when the buffer is replayed. The buffer found as NewOp finds it.
+void RecordQueryMark(u32 device_va, u32 query, bool begin) {
+  const u32 command_buffer = RecordingBuffer(device_va);
+  if (!command_buffer)
+    return;
+  static const bool local = REXCVAR_GET(blur_renut_record_memo_local);
+  const u32 touch_slot = native::TouchSlotOf(device_va);
+  const RecordCache &cache = touch_slot - 1 < native::kTouchSlots - 1 ? g_record_cache_slots[touch_slot].c : t_record_cache;
+  if (local && banjo::renut_gpu::CpuMemosOn() && cache.device_va == device_va && cache.command_buffer == command_buffer &&
+      cache.cb_generation == CbGeneration(command_buffer).load(std::memory_order_acquire) &&
+      cache.set->pending.load(std::memory_order_acquire) == 0) {
+    cache.buffer->query_marks.push_back({u32(cache.buffer->ops.size()), query, begin});
+    return;
+  }
+  std::lock_guard lock(g_record_mutex);
+  FlushDevicePending(device_va);
+  auto &slot = g_buffers[command_buffer];
+  if (!slot) {
+    slot = NewBuffer();
+    BumpRecordGeneration(command_buffer);
+  }
+  slot->query_marks.push_back({u32(slot->ops.size()), query, begin});
 }
 
 // ssasr-nx (2026-11-26, batch 4 #15): this device's count of waiting recorded vertices, for the hooks' inline check

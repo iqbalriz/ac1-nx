@@ -648,7 +648,7 @@ void EndExport(Device device, u32 index, u32 resource, u32 flags);
 // with RENUT_D3DQUERY_GETDATA_HOOK(sub_<its GetData>) in d3d/hooks/state.cpp's hook list. QueryBlockPhysical: a block's
 // physical address as GetData forms it from a pointer of the query.
 u32 QueryBlockPhysical(u32 pointer);
-bool AnswerOcclusionQuery(u32 query);
+bool AnswerOcclusionQuery(u32 query, u32 size = 4);  // ac1-nx: size, GetData's (16: passed and total)
 void KeepOcclusionAnswer(u32 query, u32 data);  // ac1-nx: see d3d/hooks/state.cpp
 // Port 395 (Gears-NX, renut_occlusion_real): a port's D3DQuery_Issue hook (d3d/hooks/state.cpp RENUT_D3DQUERY_ISSUE_HOOK).
 void NoteOcclusionIssue(u32 query, u32 flags);
@@ -662,6 +662,9 @@ enum OcclusionAnswer : int {
 };
 int OcclusionLatest(u32 query, u32 &samples);
 bool RealOcclusionOn();
+// ac1-nx (2026-12-23): a recorded query's BEGIN or END at its place in a replay (render thread, State().mutex held).
+// drawn: something was replayed since the mark before it.
+void OcclusionReplayMarkLocked(u32 query, bool begin, bool drawn, u32 buffer, u32 op);
 // Port 550 (renut_edram_stencil): render thread, State().mutex held: the renderer's own draws between these two are kept
 // out of a game query open around them (d3d/hooks/state.cpp).
 void OcclusionExcludeBeginLocked();
