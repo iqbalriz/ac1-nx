@@ -118,3 +118,11 @@
   comes out from behind a wall while moving can be a frame or two late: to look at on the console.
 - For console test D: E:\ac1pgo\use2\renut.nro (86,826,523 bytes, sha256 5e763395...) and ac1_run3D.toml (run3C's +
   renut_occlusion_real = true).
+- Test D's build and toml put on the card at the user's word (hashes equal); the town save was there already.
+- Test D (run3D, 2026-12-23: use2 5e763395 + renut_occlusion_real, still at the same spot, 26 reports, medians): 16.46 fps (test
+  C 14.69, +12 %), render thread 27.1 ms (36.7), GPU 37.8 ms (45.1), draws a frame 3,711 (4,264), 53 % of the queries hidden,
+  0 silent gaps, no new error line. Moving afterwards: 21 to 31 fps. use2's own part (another PGO profile than test C's use1) is
+  not measured apart. All cores together 339 % x 61 ms = 207 ms a frame (C 234); 30 fps has 133. The picture while moving: the
+  user's word is still to come.
+- Where the CPU goes (run 2's sampled profile, before the PGO build): the game's own code about 100 ms a frame, flat; the
+  sound mixer (828B89D0, 828B51E8, 828CF3E0) 10; the recording of draws (NewOp) 6.7; the render thread was 35, now 27.
