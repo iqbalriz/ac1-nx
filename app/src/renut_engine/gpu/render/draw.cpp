@@ -26036,11 +26036,21 @@ void CompleteLevelReadbacksLocked(uint32_t slot) {
         continue;
       const u32 texel_bytes = LevelReadbackTexelBytes(r.format);
       u32 first = 0, outside = 0;
+      // ac1-nx (2026-12-23): the host's row is copied to the stack first. On the Switch the read-back buffer is not in the
+      // CPU's cache, and a load a texel (4,700 a frame in Assassin's Creed: 80x45, 40x22 and 20x11) cost the render
+      // thread 1.9 ms a frame in the console's town profile; memcpy reads the same bytes 32 at a time.
+      alignas(16) u8 row[kLevelReadbackSide * 8];
+      u32 row_y = UINT32_MAX;
+      const u32 row_bytes = std::min<u32>(r.host_width, kLevelReadbackSide) * texel_bytes;
       for (u32 y = 0; y < r.height; ++y) {
         const u32 hy = std::min(r.host_height - 1, (2 * y + 1) * r.host_height / (2 * r.height));
+        if (hy != row_y) {
+          std::memcpy(row, data + r.offset + hy * kLevelReadbackSide * texel_bytes, row_bytes);
+          row_y = hy;
+        }
         for (u32 x = 0; x < r.width; ++x) {
           const u32 hx = std::min(r.host_width - 1, (2 * x + 1) * r.host_width / (2 * r.width));
-          const u8 *t = data + r.offset + (hy * kLevelReadbackSide + hx) * texel_bytes;
+          const u8 *t = row + hx * texel_bytes;
           u8 c[4];
           if (texel_bytes == 8) {
             for (u32 i = 0; i < 4; ++i)

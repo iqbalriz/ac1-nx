@@ -39,3 +39,9 @@ switch_software_keyboard = true
 # No forwarder yet: under a forwarder's id the NRO writes sdmc:/atmosphere/contents/<id>/exefs/main.npdm, outside
 # sdmc:/switch/ac1-nx. Empty: never.
 banjo_forwarder_program_id = ""
+
+# The XMA decoder and one of the five job threads on the fourth core, which was idle a third of the time in town: 12.26 ->
+# 13.31 fps standing still at the same spot, no sound gap (console A/B 2026-12-23, runs 3A / 3B). The job thread prefers
+# core 3 and may move to the others. Without a four-core launch (no core 3) both do nothing.
+banjo_system_core_xma = true
+switch_thread_cores = "TaskThread5=0xF@3"

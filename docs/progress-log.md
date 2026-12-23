@@ -39,3 +39,26 @@
 - 2026-12-23, morning: with those arguments the package (79,301 variants) leaves **2** run-time compiles in a 420 s Ryujinx run
   (pkg2), both in the prebuild, none holding up a draw; pictures as before. `ac1/out/console_test1` holds the first
   console test: the package with DemoIntro and UBI_LOGO as H.265 (shown right in Ryujinx, software decoder: ct1) and the log on.
+- 2026-12-23, console runs 1 and 2 (the user, handheld, stock clocks: CPU 1020, GPU 460.8 MHz): no crash, CONTINUE loads the
+  save, pictures right. Town: 12-21 fps. Per frame at 17.7 fps (stack sampling on): cores 0-2 168 ms of CPU (100 ms of it the
+  game's recompiled code, 1,722 functions; the render thread 35 ms with 2,000-2,900 draws; XMA 8 ms), core 3 9 ms and a third
+  idle; GPU 34-45 ms. So 30 fps needs about 40 % less CPU and 25 % less GPU. Not waiting on fences, locks or the card.
+  Done from it: town's functions in the bulk list (509 -> 883), the level read-back copied by the row
+  (CompleteLevelReadbacksLocked: 1.9 ms a frame of uncached loads). Next: A/B of the fourth core (banjo_system_core_xma,
+  switch_thread_cores): done, the same spot standing still, 23 reports each: 12.26 -> 13.31 fps (GPU 45.1 ms both, 4,244 / 4,433
+  draws a frame, 0 silent gaps), so both go into the built-in settings. A GPU profile (4,200 draws, 1,604 of them shadows; its
+  2,048 marks end at 29 of 45 ms), PGO + LTO (E:\ac1pgo, a training session by the user).
+- 2026-12-23, evening: third generation (883 copies in the bulk list, 34 min; 347 hooked addresses, 0 bypassed; built_ptr_scan
+  0). The player's save loads the console tests' town spot on the PC. Guard run there (256 calls each, then one in 16; about
+  2 min of town, walking): 844 of 881 reached, 1,176,781 calls compared, 1 difference: sub_82233500, one byte of a float in
+  memory 0xFF / 0x7F (the top byte: a NaN's sign, or a huge value's; not settled yet, the log gives one byte).
+- Correction to run 3A's GPU reading: the diagnostic frame's marks ended at 29.2 of 45.8 ms, and the last span took the rest,
+  under the name 74B59B1236DF2BE9 (16.5 ms, 11.6 Mpx: everything after it, not that shader). The part of the main pass that
+  was measured shades 3.79 Mpx, 4.1x the screen, in 18.9 ms: no sign that Zcull fails. kMaxMarks is 8192 from now on; the
+  last 16.5 ms need a new capture. Largest measured: 1D25FECD836F11D4 7.2 ms (0.9 Mpx, 12 fetches), shadow maps 7 ms.
+- The difference settled (a second guard run in town, 4000 calls each, then one in 4: 853 of 881 reached, 4,644,337 calls
+  compared, the only 4 differences all sub_82233500's): its 8 input floats are all NaN (FFC00000) and the outputs differ in
+  the NaNs' signs only (7FC00000 / FFC00000), the compiler's choice (docs/ultimate-fixes.md row 141, which covers registers;
+  these are memory). The copy stays.
+- PGO training NRO: E:\ac1pgo\gen1 (build_gen1.bat, 31 min; 114,507,291 bytes, sha256 316250f1...; fixed_ctx_check 52,868
+  functions, 0 change x27).

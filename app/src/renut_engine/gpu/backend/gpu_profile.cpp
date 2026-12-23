@@ -72,7 +72,9 @@ namespace {
 
 // Timestamps one frame may write; past them its work stays with the last
 // kind marked.
-constexpr uint32_t kMaxMarks = 2048;  // the base's: a diagnostic frame past it counts the marks it dropped
+// ac1-nx (2026-12-23): 8192; the base's 2048 ended at 29 of the 45 ms of Assassin's Creed's town (4,200 draws, 1,396 marks
+// dropped), and the last span took the rest. A diagnostic frame past it counts the marks it dropped.
+constexpr uint32_t kMaxMarks = 8192;
 constexpr uint32_t kEndOfList = 0;  // a list's last timestamp: no span follows
 constexpr uint32_t kOther = 1;      // a list's start, before any kind is marked
 
