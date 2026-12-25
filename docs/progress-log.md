@@ -135,3 +135,18 @@
 - 2026-12-25, console test E2 (NRO 9d3f4365, test D's settings, same save and spot, handheld, normal clocks). Standing, median of the profiler's reports: 17.45 fps (57.3 ms) against test D's 16.40 (61.0 ms); all threads 195 ms a frame against 208; the game's sound thread (828AFDF0) 9.7 ms against 18.4; render thread 27.5 (27.2), GPU 37.5-38.5 (37.7-38.2), draws the same (3,630-3,770). Every core busy (core 3 idle 3 %). Sound: 0 silent gaps in the log; how it sounded is the player's to say. Walking: 17-27 fps, another route than test D's, not comparable.
 - The 1.65 s frame about 200 s in, in both tests, is our own `deadpool_frame_diag_at_s = 200` capture, not the game. Take the key out of a test's toml unless the capture is wanted.
 - Left to 30 fps at that spot: CPU 195 -> 133 ms a frame (-32 %), GPU about 38 -> 33 ms (-12 %). A lower handheld resolution (`banjo_renut_render_height_handheld`, dynamic 540-720) can only help the GPU half; standing there the CPU is the limit.
+- 2026-12-25, the crowd (`ac1_crowd_size`, percent, the game menu's row "Crowd size", 100 by default; app/src/ac1_crowd.cpp). In
+  Damascus the game keeps 105 to 108 people: its limit for the whole crowd is 120 (AI settings, 82CB7E1C -> +0x28) and
+  passers-by stop at 90 % of it; the regions' own targets add up to 54 there, the rest are placed groups. The setting scales
+  both of the game's numbers (the density through 82521EB8, reached by its vtable only: `SetFunction`, no code generation; the
+  limit in the game's memory), so it acts at once, and the game takes people away only out of sight.
+- What a person costs (PC version, all threads, ms of CPU a frame, the same spot, 40 s each): 108 people 204.5 to 211.2, 78
+  people 185.2, 57 people (50 %) 159.3, 43 people 144.6: about 1 ms, half a percent of the frame each. Draws 4,250 -> 3,840 at
+  50 %. 82131598 is the task threads' wait, no spinning.
+- Where the task threads' time goes, by the game's call chains (app/src/ac1_stacks.cpp, `ac1_stacks_from_s`; read with
+  out/play/stk.py and stkdiff.py), ms a frame on the PC with 108 -> 57 people: drawing 8282C370 58 -> 44, physics queries
+  8226CAB0 19 -> 11, animation 82193B20 11 -> 3 and 82193910 7.5 -> 2, 8218D550 10 -> 6, 8221C580 8 -> 4, 82322F38 8 -> 7.
+- The console's captured town frame has 3,689 draws: depth first 828, the four shadow maps 1,605 (95, 525, 215, 770), the
+  picture 879 + 176, HUD 181.
+- `banjo_renut_smaa_after_ps` = 4908D77FE272F065 (the frame's last pass before the HUD), so the handheld resolution rows of the
+  game menu act; `banjo_renut_dynamic_resolution_docked` = false keeps docked mode as it was.

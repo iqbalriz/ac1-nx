@@ -81,6 +81,8 @@ void RexSwitchApmApply(void);
 #endif
 
 namespace renut { void RegisterBranchThunks(); }  // port 688: src/renut_branch_thunks.cpp
+namespace ac1 { void RegisterCrowd(); void AddMenuRows(); }  // src/ac1_crowd.cpp
+namespace ac1 { void StartStackSampler(); }  // src/ac1_stacks.cpp
 
 extern "C" const char* RexAppBuildStamp(void);  // port 193 (TFU-nx's): src/build_stamp.cpp
 
@@ -134,6 +136,7 @@ public:
     void OnConfigureFonts(ImFontAtlas* atlas) override { blur::AddGameMenuFonts(atlas); }
 
     void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+        ac1::AddMenuRows();  // the crowd's size
 #if BANJO_RENUT_RENDERER
         // katamari-nx (2026-11-01): the app's dialogs draw with the ImGui inside this executable, whose context only
         // Renut's overlay drawer creates; under the SDK's presenter (banjo_renderer = "emulated") they would draw into
@@ -270,6 +273,7 @@ public:
     // reserved before the game's own memory setup takes all the free guest physical memory.
     void OnPreLaunchModule() override {
         renut::RegisterBranchThunks();  // port 688: nothing without app/src/renut_branch_thunks.inc
+        ac1::RegisterCrowd();
 #if BANJO_RENUT_RENDERER
         if (banjo::renut_gpu::Active())
             renut::gpu::records::PrepareBeforeGame();
@@ -291,6 +295,7 @@ public:
         // Switch: per-thread CPU accounting, the optional sampler and the stall watchdog.
         banjo::profiler::Start();
         ac1::StartWaitDump();  // ac1_wait_dump_s (ac1_keys.cpp), off by default
+        ac1::StartStackSampler();  // ac1_stacks_from_s, off by default
         // PNG captures of the game image for testing (nfsmw_captura_cada_s = N seconds; 0 = off). Taken from
         // the presenter, so no overlay or window can cover them.
 #if BANJO_RENUT_RENDERER

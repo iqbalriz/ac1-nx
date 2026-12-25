@@ -22,6 +22,14 @@ renut_shadow_resolution = "1x"
 banjo_renut_smaa_handheld = false
 banjo_renut_smaa_docked = false
 
+# The gameplay frame's last full-screen pass (console captures 2026-12-23, runs 3C and 3D: PS 4908D77FE272F065, then the HUD
+# is drawn over it). It tells the renderer which frames are gameplay, so a lower handheld resolution
+# (banjo_renut_render_height_handheld, 720 = off) scales the 3D image alone and the HUD stays sharp. At 720 lines it
+# changes nothing. Docked stays at the game's 1280x720: with the pass named, the base's own docked range (972 to 1080
+# lines) would start working.
+banjo_renut_smaa_after_ps = "4908D77FE272F065"
+banjo_renut_dynamic_resolution_docked = false
+
 # A release build: no log, no on-screen counters, no stall watch, no hot-copy guard (rex_crash.log and rex_stderr.log
 # stay).
 log_level = "off"
