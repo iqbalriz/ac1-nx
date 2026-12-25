@@ -14,3 +14,6 @@
 82130C60 XMemCpy (hand-written native, pgr4-nx's adapted)
 # ac1-nx (2026-12-25): the hook of the scene's visibility test (hand.txt).
 827D81C8 The scene's visibility test (hand-written native)
+# ac1-nx (2026-12-25): the hooks of the shader constants' uploads (hand.txt).
+821368B0 A drawing's vertex shader constants (hand-written native)
+82136770 A drawing's pixel shader constants (hand-written native)

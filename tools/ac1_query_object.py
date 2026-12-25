@@ -7,46 +7,101 @@ counts by the object, and ac1_note_query_object(object, the query's slot) (app/s
 called after the lookup. A hook of sub_8282D4E0 would do the same, but would take the lookup out of the two functions' copies.
 Written into the generated text after the copies are made (tools/post_codegen.py, after localize_native.py). Safe to repeat.
 
-  python tools/ac1_query_object.py --gen app/generated        exit code 1 when a place is not found exactly once"""
+2026-12-25: into every machine copy that has one of the two functions in it (f_sub_82136E80 as a member of its callers' copies:
+since the register helpers are no hooks any more, there are some), and --restore, before the copies are made: on a tree that went
+through the steps before, the call's name kept the two functions out of the copies and tools/indirect_calls.py wrote the block
+with the declaration again without it.
+
+  python tools/ac1_query_object.py --gen app/generated [--restore]   exit code 1 when a function has not exactly one lookup"""
 import argparse
 import glob
 import os
 import re
 import sys
 
-DECLARE = 'void ac1_note_query_object(uint32_t object, uint32_t slot);  // tools/ac1_query_object.py\n'
+DECLARE = 'void ac1_note_query_object(uint32_t object, uint32_t slot);  // tools/ac1_query_object.py'
 # function, the register the slot goes to, the register that holds the object
 PLACES = (('82136E80', 'r28', 'r29'), ('8282F678', 'r30', 'r31'))
+NOTE = 'ac1_note_query_object('
 
 
-def patch(path, prefix, keep, obj, anchor):
-    text = open(path, encoding='utf-8', newline='').read()
-    if 'ac1_note_query_object' in text:
-        return 'already'
+def read(path):
+    with open(path, encoding='utf-8', newline='') as f:
+        return f.read()
+
+
+def write(path, text):
+    with open(path, 'w', encoding='utf-8', newline='') as f:
+        f.write(text)
+
+
+def restore(text):
+    return ''.join(l for l in text.splitlines(keepends=True) if not l.lstrip().startswith((NOTE, 'void ' + NOTE)))
+
+
+def patch(text, where):
+    """The text with a note behind the lookup of every body of the two functions, and how many there are of each."""
     nl = '\r\n' if '\r\n' in text else '\n'
-    move = re.compile(r'(\tif \(REX_PROMOTED_IS\(ctr\.u32, 0x8282D4E0u\)\)[^\n]*\n(?:\t//[^\n]*\n)?\t' + re.escape(prefix) + keep +
-                      r'\.u64 = ' + re.escape(prefix) + r'r3\.u64;\r?\n)')
-    if len(move.findall(text)) != 1 or text.count(anchor) != 1:
-        sys.exit(f'ac1_query_object: {path}: {len(move.findall(text))} lookups, {text.count(anchor)} declarations, not one each')
-    text = move.sub(lambda m: m[1] + f'\tac1_note_query_object({prefix}{obj}.u32, {prefix}{keep}.u32);{nl}', text)
-    text = text.replace(anchor, DECLARE.replace('\n', nl) + anchor)
-    open(path, 'w', encoding='utf-8', newline='').write(text)
-    return 'written'
+    counts = []
+    for name, keep, obj in PLACES:
+        # The definitions only (a declaration ends with a semicolon): the function itself, or a copy's running form.
+        head = re.compile(r'^(?:DEFINE_REX_FUNC\(sub_%s\) \{|[^\n]*\bf_sub_%s\([^\n]*\) \{)\r?$' % (name, name), re.M)
+        found = [m.start() for m in head.finditer(text)]
+        counts.append(len(found))
+        for at in reversed(found):
+            end = re.compile(r'^\}', re.M).search(text, at).start()
+            body = text[at:end]
+            if NOTE in body:
+                continue
+            prefix = 'ctx.' if body.startswith('DEFINE') else 'l_'
+            move = re.compile(r'\tif \(REX_PROMOTED_IS\(ctr\.u32, 0x8282D4E0u\)\)[^\n]*\n(?:\t//[^\n]*\n)?\t' + re.escape(prefix + keep) +
+                              r'\.u64 = ' + re.escape(prefix) + r'r3\.u64;[^\n]*\n')
+            places = [m.end() for m in move.finditer(body)]
+            if len(places) != 1:
+                sys.exit(f'ac1_query_object: {where}: sub_{name} has {len(places)} lookups, not one')
+            text = text[:at + places[0]] + f'\t{NOTE}{prefix}{obj}.u32, {prefix}{keep}.u32);{nl}' + text[at + places[0]:]
+    if any(counts) and 'void ' + NOTE not in text:  # behind the last line of the head's own includes
+        code = re.search(r'^(?:namespace |DEFINE_REX_FUNC|DECLARE_REX_FUNC|REX_EXTERN|static |template |\[\[)', text, re.M)
+        at = [m.end() for m in re.finditer(r'^#(?:include|pragma once)[^\n]*\n', text[:code.start()], re.M)]
+        if not at:
+            sys.exit(f'ac1_query_object: {where}: no #include to put the declaration behind')
+        text = text[:at[-1]] + DECLARE + nl + text[at[-1]:]
+    return text, counts
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True)
-    gen = ap.parse_args().gen
-    for name, keep, obj in PLACES:
-        hot = os.path.join(gen, 'hot', f'n_{name}.h')
-        if os.path.isfile(hot):
-            print(f'ac1_query_object: {hot}: {patch(hot, "l_", keep, obj, "REX_EXTERN(sub_8282D4E0);")}')
-        found = [p for p in glob.glob(os.path.join(gen, 'renut_recomp.*.cpp'))
-                 if f'DEFINE_REX_FUNC(sub_{name}) {{' in open(p, encoding='utf-8').read()]
-        if len(found) != 1:
-            sys.exit(f'ac1_query_object: sub_{name} is in {len(found)} files')
-        print(f'ac1_query_object: {found[0]}: {patch(found[0], "ctx.", keep, obj, "DECLARE_REX_FUNC(sub_8282D4E0);")}')
+    ap.add_argument('--restore', action='store_true')
+    a = ap.parse_args()
+    files = sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp')))
+    copies = sorted(glob.glob(os.path.join(a.gen, 'hot', 'n_*.h')))
+    if a.restore:
+        n = 0
+        for path in files + copies:
+            text = read(path)
+            if NOTE in text and restore(text) != text:
+                write(path, restore(text))
+                n += 1
+        print(f'ac1_query_object: taken out of {n} files')
+        return
+    total, changed = [0, 0], 0
+    in_copies = [0, 0]
+    for path in files + copies:
+        text = read(path)
+        if not any('sub_' + name in text for name, _, _ in PLACES):
+            continue
+        new, counts = patch(text, path)
+        for k, c in enumerate(counts):
+            (in_copies if path in copies else total)[k] += c
+        if new != text:
+            write(path, new)
+            changed += 1
+    for (name, _, _), n, c in zip(PLACES, total, in_copies):
+        print(f'ac1_query_object: sub_{name}: {n} function, {c} copies')
+    print(f'ac1_query_object: {changed} files changed')
+    if total != [1, 1]:
+        sys.exit('ac1_query_object: the two functions are not in the generated code once each')
 
 
 if __name__ == '__main__':

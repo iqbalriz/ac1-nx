@@ -204,3 +204,13 @@
 - After a new generation, count the refusals: `grep -h "an app hook may replace" app/generated/hot/n_*.h`, by name. A name that is no
   hook of the port is a mistake of the scan. (The finished text shows no helper calls any more, inline_save_rest.py has put them in
   line; count in the copies' heads or on a raw generation, out/play/closures_raw.py.)
+- 2026-12-25, a drawing's shader constants (sub_821368B0 vertex, sub_82136770 pixel, with the device's writers; 1.9 of 178 units of the
+  town's samples) as exact natives: app/src/cpu/hot/ac1_hand_constants.h, switch `banjo_hand_constants`. One pass instead of compare,
+  copy, and copy again. tools/tests/ac1_constants_native: 3,000,000 random calls on the PC and 80,000 with the console's compiler
+  under qemu, 0 different (memory, r3, r4, the marks of changed pages). 2.2 to 2.7 times as fast. Needs a new code generation.
+- tools/tests/ac1_audio_natives/arm_host.cpp marks pages now (its stand-in returned to the wrong place once a page was unmarked).
+- tools/ac1_query_object.py: with the register helpers out of the hooks the depth pass sub_82136E80 becomes a part of its callers'
+  copies, and there the note whose query it is would have been missing (the skipping of hidden objects would have mixed its
+  counts up). The tool writes it into every copy now and stops the build when one has not exactly one lookup. Its lines are
+  taken out before the copies are made (`--restore`): on a tree processed before, the declaration was lost (the measuring
+  build stopped at that) and the two functions were refused as copies. tools/tests/ac1_query_object_test.py.

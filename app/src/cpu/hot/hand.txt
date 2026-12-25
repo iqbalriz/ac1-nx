@@ -27,3 +27,6 @@
 82130C60 inexact   # XMemCpy, pgr4-nx's native without the frame's words (ac1_hand_xmemcpy.h)
 # ac1-nx (2026-12-25): the scene's visibility test (1.7 % of all processor time in the town). tools/tests/ac1_visible_native.
 827D81C8 inexact   # an object's box against the view's planes and the shadow maps' (ac1_hand_visible.h)
+# ac1-nx (2026-12-25): a drawing's shader constants (1.1 % of all processor time in the town). tools/tests/ac1_constants_native.
+821368B0 inexact   # vertex constants: compared with the state block's copy, what differs into both (ac1_hand_constants.h)
+82136770 inexact   # pixel constants, the same

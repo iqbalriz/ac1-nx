@@ -885,5 +885,7 @@ template <class S>
 #include "cpu/hot/ac1_hand_xmemcpy.h"
 // ac1-nx (2026-12-25): the scene's visibility test.
 #include "cpu/hot/ac1_hand_visible.h"
+// ac1-nx (2026-12-25): a drawing's shader constants (their switch is kConstants, banjo_hand_constants).
+#include "cpu/hot/ac1_hand_constants.h"
 
 }  // namespace banjo::hand

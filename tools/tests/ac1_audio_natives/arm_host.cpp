@@ -25,7 +25,9 @@ void* Map(size_t size) { return (void*)Call(222, 0, long(size), 3, 0x4022, -1, 0
 alignas(64) uint8_t g_tls[65536];
 }  // namespace
 
-uint8_t* ReserveGuest() { return (uint8_t*)Map(0x100010000ull); }
+extern "C" uint8_t* g_host_base;
+uint8_t* g_host_base = nullptr;
+uint8_t* ReserveGuest() { return g_host_base = (uint8_t*)Map(0x100010000ull); }
 
 int main(int argc, char** argv);
 extern "C" {
@@ -73,9 +75,12 @@ void _init() {}
 void _fini() {}
 }
 
-// The generated stores' card marks (the SDK's, one routine a register): the test compares memory, not cards.
+// The generated stores' card marks (the SDK's quiet_calls_switch.cpp: one entry a register, the return address in x17, only x16
+// and x17 changed): the page's card zeroed.
 asm(".text\n.irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30\n"
-    ".global RexQuietCardMark_w\\n\nRexQuietCardMark_w\\n:\n.endr\nret\n");
+    ".global RexQuietCardMark_w\\n\nRexQuietCardMark_w\\n:\n  ubfx x16, x\\n, #12, #20\n  b RexQuietCardMarkHost\n.endr\n"
+    "RexQuietCardMarkHost:\n  stp x0, x1, [sp, #-16]!\n  adrp x0, g_host_base\n  ldr x0, [x0, #:lo12:g_host_base]\n"
+    "  strb wzr, [x0, x16]\n  ldp x0, x1, [sp], #16\n  br x17\n");
 
 // One thread: the function-local statics need no locks (libstdc++'s wait for a condition variable of the console's).
 extern "C" {

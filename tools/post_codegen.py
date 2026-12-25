@@ -247,6 +247,7 @@ def main():
     run(tool('interlocked.py'), '--gen', gen, '--restore')  # game-code idea 207: the last step
     run(tool('byte_loops.py'), '--gen', gen, '--restore')  # game-code ideas 181 to 185: a late step too
     run(tool('prefetch_ahead.py'), '--gen', gen, '--restore')  # game-code ideas 174 to 178: before the copies are made
+    run(tool('ac1_query_object.py'), '--gen', gen, '--restore')  # ac1-nx (2026-12-25): before the copies are made too
     run(tool('vec_unaligned_loads.py'), '--gen', gen, '--restore')  # game-code ideas 159, 179: a late step too
     run(tool('dot_merge.py'), '--gen', gen, '--restore')  # game-code ideas 146, 149: a late step too
     run(tool('gen_card_runs.py'), '--gen', gen, '--restore')
