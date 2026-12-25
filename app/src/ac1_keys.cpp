@@ -7,6 +7,7 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>  // pgr3-nx (2026-12-01): renutSetPresentationInterval's line
 
+#include <functional>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -202,12 +203,14 @@ REXCVAR_DEFINE_INT32(ac1_wait_dump_s, 0, "AC1/Diagnostics",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace ac1 {
+bool StartThread(std::function<void()> work, bool first);  // ac1_stacks.cpp
+
 void StartWaitDump() {
   const int every = REXCVAR_GET(ac1_wait_dump_s);
   if (every <= 0)
     return;
   rex::system::waitreg::TurnOn(true, false);  // the base's form (mua2-nx's TurnOn; was kanelynch-nx's SetOn)
-  std::thread([every] {
+  StartThread([every] {
     std::vector<rex::system::waitreg::WaitView> waits(256);
     for (;;) {
       std::this_thread::sleep_for(std::chrono::seconds(every));
@@ -224,6 +227,6 @@ void StartWaitDump() {
                     w.guest[1], w.guest[2], w.guest[3], w.guest[4]);
       }
     }
-  }).detach();
+  }, false);
 }
 }  // namespace ac1

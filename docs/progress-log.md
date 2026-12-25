@@ -164,3 +164,14 @@
 - `menu_script` ("250:MENU;252:DOWN*6"): keys for the game menu in the emulator; the menu cannot be shown by the PC build.
 - For console test F: 576 lines handheld, 25 -> 50 -> 35 -> 25 % crowd, both turns at 3, job size 4 (8 and 1 compared):
   out/console_test1/ac1_run4.toml.
+- The sound: the console's decoder thread took 13 % of a core (17,300 frames in ten seconds, 13 % of them answered by the cache of
+  decoded frames, which was full at the base's 24 MB and dropped as many as it took in). With room for all, the town's loops
+  fill it in two minutes (188.6 MB, 128,332 frames) and 97 to 100 % are answered. 256 MB is the Switch build's default now.
+- What the task threads wait for (PC, half the crowd, options on): of a frame's 20.7 ms, 17.9 have all five at work, 0.4 four, 0.6
+  three, 0.9 two, 0.9 one. In those 2.5 ms runs mostly the task 82172030, in many pieces: the HUD (827A8AF0, 0.48 ms with three
+  or more idle), the scene's set-up 827A8A60 and 8282DA58 (0.2 each), 8282DDB0 (0.19), 821747C8, 82174988, 82130910 (0.11 to 0.15).
+- Emulator run emu14 of the test version ended at the call-chain sampler's start: std::thread::detach always throws on the Switch
+  ("Function not implemented"; rex_crash.log named the build, the image offsets and the guest's chain). `ac1::StartThread`
+  (ac1_stacks.cpp) starts a libnx thread there, before the game's threads for a sampler, behind them otherwise; ac1_keys.cpp's
+  wait dump had the same call. Before that point the run was right: the menu's rows change the crowd (100 to 50 % within ten
+  seconds) and the distant shadows live and write both to the toml, the schedule waits for the town, no errors.

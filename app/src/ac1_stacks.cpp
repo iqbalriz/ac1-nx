@@ -26,10 +26,17 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#if REX_PLATFORM_SWITCH
+#include <switch.h>
+#endif
 
 REXCVAR_DEFINE_INT32(ac1_stacks_from_s, 0, "Assassin's Creed",
                      "Diagnostic: the game threads' call chains sampled from this second after the start (0 = never) for "
@@ -96,6 +103,8 @@ void Sample(int from_s, int seconds) {
     round.clear();
     uint32_t idle = 0;
     for (const Watched& w : threads) {
+      if (!w.thread->is_running())  // ended since the list was made: its stack may be gone
+        continue;
       chain.clear();
       chain.push_back(w.thread->handle());
       uint32_t sp = *reinterpret_cast<const volatile uint32_t*>(&w.thread->thread_state()->context()->r1.u32);
@@ -158,12 +167,37 @@ void Sample(int from_s, int seconds) {
 
 namespace ac1 {
 
+// A thread of a diagnostic that nobody waits for; first: it goes before the game's threads (0x2B, 0x2C), as a sampler must, and
+// otherwise runs when they leave a core free. On the Switch a libnx thread: std::thread::detach always throws there ("Function
+// not implemented"; the emulator run emu14 ended at the call-chain sampler's start).
+bool StartThread(std::function<void()> work, bool first) {
+#if REX_PLATFORM_SWITCH
+  auto* thread = new ::Thread{};  // kept, with its stack: nobody joins it
+  auto* own = new std::function<void()>(std::move(work));
+  const auto run = [](void* p) {
+    const std::unique_ptr<std::function<void()>> w(static_cast<std::function<void()>*>(p));
+    (*w)();
+  };
+  if (R_SUCCEEDED(threadCreate(thread, run, own, nullptr, 256 * 1024, first ? 0x2A : 0x3B, -2)) &&
+      R_SUCCEEDED(threadStart(thread)))
+    return true;
+  REXLOG_WARN("[ac1] a diagnostic's thread did not start");
+  return false;
+#else
+  (void)first;
+  std::thread(std::move(work)).detach();
+  return true;
+#endif
+}
+
 void StartStackSampler() {
   if (const int from = REXCVAR_GET(ac1_stacks_from_s); from > 0)
-    std::thread(Sample, from, REXCVAR_GET(ac1_stacks_s)).detach();
+    StartThread([from, seconds = REXCVAR_GET(ac1_stacks_s)] { Sample(from, seconds); }, true);
 }
 
 // From now on, for so many seconds (ac1_set_at's "stacks").
-void SampleStacks(int seconds) { std::thread(Sample, 0, seconds).detach(); }
+void SampleStacks(int seconds) {
+  StartThread([seconds] { Sample(0, seconds); }, true);
+}
 
 }  // namespace ac1
