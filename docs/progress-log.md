@@ -279,3 +279,15 @@
   - Ruled out on the way, each by a run: the machine copies and natives, the guard, the fast draw path, the hidden-object test (off on
     the PC), the time the renderer reads vertex data at (0 of 801,866 ranges changed after the read), a wrong matrix in c0-c3.
   - Tools left in (PC only): app/src/ac1_late_writes.cpp (ac1_diag_late_writes, ac1_diag_kick_wait_ms, ac1_diag_place).
+- 2026-12-26, where the graphics chip's time goes, read again from test D's captured frame (38.1 ms at 720 lines; `gpuspans.py`,
+  `gpuorder.py` over frame_diag.log's section 6). The main pass's opaque part takes 17.6 ms:
+  - The ground is its first draw: 0.64 Mpx, 69 % of the picture, 4.2 ms. Its pixel shader (1D25FECD836F11D4) is 188 operations in the
+    variant the game uses, so the 11 texture reads, most at the game's own 4:1 anisotropic filtering, are the cost (7.7 ns a pixel), not
+    the translation. About a fifth of those pixels are painted over later: drawn last among the opaque ones (test GREATER instead of
+    GEQUAL, so that ties stay as they are) it would save about 0.9 ms, the same picture.
+  - Solid surfaces: 438 marks, 7.0 ms, 0.56 Mpx: no overdraw, geometry. Cut-out foliage: 6.4 ms, 2.5 Mpx, overdraw by nature.
+  - The depth pass of the hidden-object test (382 draws with depth, 446 boxes) is no use as the main pass's depth: it holds objects the
+    main pass leaves out (hidden at the last answer), so their pixels would stay empty.
+  - The four shadow maps are drawn into one 1024x1024 surface and copied into a 4096x1024 texture, 0.5 ms each. Drawn straight into the
+    texture they would save that (the copy rounds the depth to 24-bit float; the picture is the same only if that is kept).
+  None of these is done: at 576 lines, with the far shadow maps in turns, the graphics chip should need 24 to 28 ms. The next console test decides.
