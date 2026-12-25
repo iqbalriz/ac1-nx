@@ -1,7 +1,7 @@
 // ac1-nx (2026-12-25): work of the renderer done in turns instead of at every frame, two options, both off:
 // 1. the two far shadow maps, each drawn every second frame or less often (ac1_far_shadows_every, a picture change);
 // 2. the test of what is hidden, every second frame or less often (ac1_hidden_test_every).
-// With both at 3 every frame has one of the three: far map 1 (785 draws in the captured frame), the test (828), far map 0
+// With both at 3 every frame has one of the three: far map 1 (770 draws in the captured frame), the test (828), far map 0
 // (215); with both at 2, map 1 in the one frame, the test and map 0 in the other.
 //
 // 1. The far shadow maps

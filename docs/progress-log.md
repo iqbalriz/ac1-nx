@@ -150,3 +150,17 @@
   picture 879 + 176, HUD 181.
 - `banjo_renut_smaa_after_ps` = 4908D77FE272F065 (the frame's last pass before the HUD), so the handheld resolution rows of the
   game menu act; `banjo_renut_dynamic_resolution_docked` = false keeps docked mode as it was.
+- 2026-12-25, work of the renderer in turns (options, off by default; app/src/ac1_shadows.cpp has how and why). At the test
+  spot on the PC with half the crowd (54 people), all threads, ms of CPU a frame: the game as it is 131.8; far shadow maps
+  and the test of what is hidden every 3rd frame 116.7 to 119; with drawing jobs four times as large 110.6 to 116, eight
+  times 109 to 111. Draws 3,843 -> 2,977. While the camera turns the far maps are drawn at every frame, so walking saves less.
+- The first form crashed when Damascus loaded: the game never clears its map from an object to that object's query
+  (renderer + 0x292C, 8,192 x 2 bytes), and an object that came into view in a frame without the test had whatever lay in that
+  memory. It is cleared once now. 215 s of walking and turning (hidwalk): no crash, no hang, 58.8 fps on average.
+- Leaving out the shadow casters nobody can see (exact): 0 of 1,181 in the captured frame; dropped.
+- `ac1_set_at` (app/src/ac1_schedule.cpp): a list of settings changed by themselves at given seconds of a run, from the first
+  picture of a town on, with the frame times between two changes in the log. One console run compares seven set-ups while
+  the player only stands still. Run through once on the PC (sched3): every step taken. out/play/phases.py makes the table.
+- `menu_script` ("250:MENU;252:DOWN*6"): keys for the game menu in the emulator; the menu cannot be shown by the PC build.
+- For console test F: 576 lines handheld, 25 -> 50 -> 35 -> 25 % crowd, both turns at 3, job size 4 (8 and 1 compared):
+  out/console_test1/ac1_run4.toml.

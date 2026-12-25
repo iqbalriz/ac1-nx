@@ -95,3 +95,25 @@ memory timeline. No crash, no missing function, no shader outside the set (17 ca
 
 `tools/natives_find.py out/renut_image.bin --xdk 6274`: 531 matches, 236 of them instruction for instruction (169 with code
 in PGR4's sdk header, 31 in the base's own). None is in yet.
+
+## The frame of the renderer (2026-12-25)
+
+One renderer object; sub_8282DED8 makes its stages, all reached through pointers (so `SetFunction` at the start is enough to
+replace one, without code generation):
+
+| Stage | Function | Draws in the captured town frame |
+|---|---|---|
+| FrameInit | 8282D8C8 (828301B0 clears the bit tables, 8282BFC0 chooses the job size) | |
+| SplitNodes | 8283CA60 | |
+| VisSetup | 8282DA58: the jobs of the test of what is hidden | 828 |
+| VisRunAndShadowSetup | 8282DB18: runs them, makes the jobs of the four shadow maps | |
+| ShadowRun x 4 | 8282DC28, DC30, DC38, DC40 | 95, 525, 215, 770 (maps 3, 2, 0, 1: up to 4 m, to 24, from 92 to 256, from 24 to 92) |
+| MainSetup | 8282DCD0 | |
+| MainRunAndFinalize | 8282DDB0 | 879 + 176 |
+| the HUD | | 181 |
+
+- 8282C068 cuts a list into jobs of 32 (shadows, most of the picture), 64 or 128 objects, times renderer + 0x2A08; 8282C370 is
+  a job: a command buffer begun, some 300 state calls (821334D0), the draws, the buffer ended.
+- The view at renderer + 0x1C64 holds nothing of use until the byte at renderer + 0x110 is set.
+- The crowd: 82521EB8 gives the density of passers-by (reached by its vtable only), 82521A20 the placed groups; the limit for all
+  (120) is at [82CB7E1C] + 0x28; a herder's people are the word at + 0x1C, shifted right by 18.
