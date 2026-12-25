@@ -89,7 +89,7 @@ REXCVAR_DEFINE_BOOL(renut_report_pacing_only, false, "Banjo/Renut",
                     "The renderer's periodic report is only its frame-pacing lines (and the [display] line), at warning level "
                     "(measure pacing with log_level \"warn\" and nothing else logged or built: the full report costs about 95 ms "
                     "on the game thread). false: the full report, as before")
-    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 REXCVAR_DEFINE_INT32(prototype_report_seconds, 10, "Banjo/Renut",
                      "Ports 681 and 744 (prototype-nx): seconds between the renderer's reports in the log (the [renut] "
                      "N s lines and the ones with them; built on the game thread), 10 at least. 10: as before; 0: none, "
@@ -2002,7 +2002,9 @@ void StatsGameFrame() {
     }
   } report_clock;
   // Port 954: only the pacing lines, at warning level (renut_report_pacing_only).
-  static const bool pacing_only = REXCVAR_GET(renut_report_pacing_only);
+  // ac1-nx (2026-12-25): read at each report, so that a test schedule (ac1_set_at) can leave the full one out for its walk (60 ms
+  // on the game thread every 10 s in the console's town).
+  const bool pacing_only = REXCVAR_GET(renut_report_pacing_only);
   if (pacing_only) {
     REXLOG_WARN("[renut] {}", renut::frame_stats::PacingReport());
     if (const std::string display = banjo::display_sync::Report(); !display.empty())

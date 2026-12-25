@@ -256,5 +256,13 @@
   - Poison walk, 300 s: no fault, 963 copies reached and on.
   - The sound of round 2's code with every copy and native on, no guard: no comb at 187.5 Hz (out/play/snd_r2.wav, comb.py).
 - The crowd by the frame rate (ac1_crowd_auto, off; ac1_crowd_auto_min, ac1_crowd_auto_fps): every four seconds the crowd's size goes a
-  step down when four of five frames do not fit, up when there is room, between the two sizes. People only leave while nobody looks at
+  step down when more than one frame in twenty does not fit, up when there is room, between the two sizes. People only leave while nobody looks at
   them, and some places keep theirs whatever the size (39 at the start of Damascus): after 12 s without one less it goes on.
+- 2026-12-26, what makes 30 frames a second *even* (the console's frame pacing lines of test E2: the 90th percentile 17 % above the
+  mean, the 99th 35 %; every 10 s one frame of twice the length):
+  - The frame of twice the length is the renderer's own 10 s report, made on the game's thread: 60 ms (up to 198). A player's settings
+    have no report now (prototype_report_seconds = 0 in ac1_switch_defaults.toml; the log was off there, the report was not);
+    renut_report_pacing_only can be switched during a run, so a test's walk logs the pacing lines alone.
+  - banjo_display_sync (the limiter's releases on the display's refreshes) is off in this port: Kane & Lynch's file, from which ours
+    came, had left Katamari's keys out until measured here. The next console test has it on. street12_present_two_refreshes and
+    street12_present_after_submit (each image kept for a fixed refresh) can be switched during a run and are compared in turns.

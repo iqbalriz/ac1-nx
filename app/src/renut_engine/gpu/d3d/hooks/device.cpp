@@ -1195,7 +1195,7 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
     // The front buffer is the texture the game resolved the frame into.
     Video::NotePresentingSwap(swap_ordinal);  // banjo-nx (2026-10-20): the probe's "input -> GPU done"
     // Port 957 (street12_present_after_submit, off): the hold is made inside the present, after the submit, where the image is queued.
-    static const bool hold_at_queue = banjo::display_sync::HoldPresentAtQueue();
+    const bool hold_at_queue = banjo::display_sync::HoldPresentAtQueue();  // ac1-nx: at each frame (a test schedule can change it)
     if (!hold_at_queue)
       banjo::display_sync::HoldPresentForCadence(swap_ordinal);  // port 697 (street12_present_two_refreshes, off): even 30 fps steps
     Video::Present(image.texture ? &image : nullptr, hold_at_queue ? swap_ordinal : 0);

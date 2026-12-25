@@ -14,7 +14,7 @@
 // (0x820B830C), so its entry in the function table is enough: no code generation. It runs a few hundred times a second.
 //
 // The crowd by the frame rate (ac1_crowd_auto, off by default): the percentage goes between ac1_crowd_auto_min and
-// ac1_crowd_size, so that four of five frames take no longer than ac1_crowd_auto_fps allows. Every 4 s of frames it takes the
+// ac1_crowd_size, so that 19 of 20 frames take no longer than ac1_crowd_auto_fps allows. Every 4 s of frames it takes the
 // frame's own time (from the limiter's last release to the next arrival at it, waits for the renderer included), and moves:
 // down when that is too long and the people are not above their number any more (people leave only while out of sight: an
 // earlier step down may still be on its way), up when there is room and the people have reached their number (they come over
@@ -304,7 +304,7 @@ void CrowdFrame(double ms) {
   window += ms;
   if (window < 4000.0)
     return;
-  const size_t at = times.size() * 4 / 5;
+  const size_t at = times.size() * 19 / 20;
   std::nth_element(times.begin(), times.begin() + at, times.end());
   const float slow = times[at];
   uint32_t people = 0, target = 0;
@@ -335,7 +335,7 @@ void CrowdFrame(double ms) {
   const float next = std::clamp(percent + step, least, most);
   g_auto_percent.store(next, std::memory_order_relaxed);
   if (steps++ % 8 == 0 || REXCVAR_GET(ac1_crowd_log))
-    REXLOG_INFO("[ac1] crowd by the frame rate: {:.0f} -> {:.0f} % (four of five frames within {:.1f} ms, {:.1f} allowed; {} "
+    REXLOG_INFO("[ac1] crowd by the frame rate: {:.0f} -> {:.0f} % (19 of 20 frames within {:.1f} ms, {:.1f} allowed; {} "
                 "people of {})", percent, next, slow, goal, people, target);
 }
 

@@ -667,7 +667,7 @@ REXCVAR_DEFINE_BOOL(street12_present_two_refreshes, false, "Street12/Pacing",
                     "after their frame began (even 33.3 ms steps). false: an image goes to the display as soon as it is "
                     "drawn. Off in the base (it holds the render thread up to a frame: for a game fixed at a cap of two "
                     "refreshes); a port with a 30 fps release turns it on")
-    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 // Port 957 (hydro-thunder-nx 92606f50, 2026-12-14): see present_cadence_rule.h. Not the game's own pacing, a choice that measured better at
 // race start and worse for input latency (+8 ms), so off.
 REXCVAR_DEFINE_BOOL(street12_present_after_submit, false, "Street12/Pacing",
@@ -675,16 +675,17 @@ REXCVAR_DEFINE_BOOL(street12_present_after_submit, false, "Street12/Pacing",
                     "(on the presenting thread, the command stage's when it presents). A cap of two refreshes (30 fps at 60 Hz) "
                     "queues each image 1 ms after the second refresh from the frame's anchor, for the third; slower caps queue "
                     "half a refresh before the end of their frame. false: the render thread waits before it submits, as before")
-    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 std::atomic<uint64_t> g_cadence_holds{0}, g_cadence_hold_ns{0}, g_cadence_late{0};
 
 bool HoldPresentAtQueue() {
-  static const bool on = REXCVAR_GET(street12_present_two_refreshes) && REXCVAR_GET(street12_present_after_submit);
+  // ac1-nx (2026-12-25): both keys read at each frame, so that a test schedule (ac1_set_at) can compare them in one run.
+  const bool on = REXCVAR_GET(street12_present_two_refreshes) && REXCVAR_GET(street12_present_after_submit);
   return on;
 }
 
 void HoldPresentForCadence(uint64_t swap) {
-  static const bool on = REXCVAR_GET(street12_present_two_refreshes);
+  const bool on = REXCVAR_GET(street12_present_two_refreshes);
   if (!on || !g_running.load(std::memory_order_acquire))
     return;
   const int fps = ::BlurFrameCapNow();
