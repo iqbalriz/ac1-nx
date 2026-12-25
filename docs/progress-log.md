@@ -291,3 +291,14 @@
   - The four shadow maps are drawn into one 1024x1024 surface and copied into a 4096x1024 texture, 0.5 ms each. Drawn straight into the
     texture they would save that (the copy rounds the depth to 24-bit float; the picture is the same only if that is kept).
   None of these is done: at 576 lines, with the far shadow maps in turns, the graphics chip should need 24 to 28 ms. The next console test decides.
+- 2026-12-26, Switch build 76317398 (test K; everything up to 5e93833e, profile from the emulator's training, LTO): 8,153 functions in copies, both causes of the
+  drawing fault fixed. fixed_ctx_check 0 / 0.
+  - tools/pgo_profile_check.py said "render/draw.cpp: 965 changed since, LOST": wrong. It counted functions that only stand at other lines (GCC warns and uses
+    their counts) and missed those whose control flow changed ("the control flow of function"). Three numbers now; really without counts: the two functions
+    changed on purpose in d3d/hooks/state.cpp.
+  - In the emulator, 700 s (`emu19.sh`: the console test's schedule, walking, the menu, the sound to a file): no error, every step of the
+    dynamic resolution (540 to 720 lines and back) with a right picture, the menu opens, changes, saves, no comb in the sound (0.5 dB on average).
+  - The console's test E2 read again for evenness (`out/play/slowframes.py`): of the frames over 100 ms nearly all stand at the 10 s report
+    (off in a player's settings now), and the one of 1.65 s was the diagnostic's own frame capture (deadpool_frame_diag_at_s = 200), not the game.
+  - The next console test (`console_test1/ac1_run5.toml`): 576 lines, half the crowd; then the whole crowd, the same at 720 lines, then with nothing done in
+    turns; then a walk at a 30 cap with the crowd by the frame rate, the images' fixed display slot and the dynamic resolution (540 to 720) in turns.
