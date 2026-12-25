@@ -123,4 +123,7 @@ void StartStackSampler() {
     std::thread(Sample, from, REXCVAR_GET(ac1_stacks_s)).detach();
 }
 
+// From now on, for so many seconds (ac1_set_at's "stacks").
+void SampleStacks(int seconds) { std::thread(Sample, 0, seconds).detach(); }
+
 }  // namespace ac1

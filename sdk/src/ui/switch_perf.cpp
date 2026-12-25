@@ -460,6 +460,12 @@ constexpr size_t kModeCount = sizeof(kModes) / sizeof(kModes[0]);
 std::atomic<bool> g_ab_active{false};
 std::atomic<u32> g_skip_mask{0};
 
+// ac1-nx (2026-12-25): the function sampler (switch_profile_stacks) for so many seconds from now.
+static std::atomic<u64> g_sample_until{0};
+extern "C" void RexSwitchPerfSampleFor(unsigned seconds) {
+  g_sample_until.store(armGetSystemTick() + u64(seconds) * armGetSystemTickFreq(), std::memory_order_relaxed);
+}
+
 extern "C" void RexSwitchPerfToggleAb(void) {
   const bool new_value = !g_ab_active.load(std::memory_order_relaxed);
   g_ab_active.store(new_value, std::memory_order_relaxed);
@@ -1587,6 +1593,7 @@ void ProfilerMain(void*) {
     const long seconds = value.empty() ? 0 : std::strtol(value.c_str(), nullptr, 10);
     return seconds > 0 ? u64(seconds) * tick_freq : 0;
   };
+  // RexSwitchPerfSampleFor opens a window at any time.
   const u64 window_from = ticks_of("switch_profile_stacks_from_s"), window_for = ticks_of("switch_profile_stacks_for_s");
   const u64 window_zero = armGetSystemTick();
 
@@ -1632,9 +1639,10 @@ void ProfilerMain(void*) {
   size_t rr = 0;
   size_t mode_index = 0;
   while (true) {
-    const u64 running = armGetSystemTick() - window_zero;
+    const u64 sample_now = armGetSystemTick(), running = sample_now - window_zero;
     const bool sampling =
-        sample_stacks && (!window_for || (running >= window_from && running - window_from < window_for));  // ac1-nx
+        sample_stacks && (!window_for || (running >= window_from && running - window_from < window_for) ||
+                          sample_now < g_sample_until.load(std::memory_order_relaxed));  // ac1-nx
     __real_svcSleepThread(sampling ? sample_interval_ns : kPassiveIntervalNs);
 
     for (size_t tries = 0; sampling && tries < kMaxThreads; ++tries) {

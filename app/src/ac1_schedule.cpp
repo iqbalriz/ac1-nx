@@ -1,5 +1,13 @@
 // ac1-nx (2026-12-25): settings that change by themselves during a run (ac1_set_at, a diagnostic): one console run gives a row
 // of comparisons at the same spot, and the player only stands still. The log has the frame times between two changes.
+//
+//   town                 the seconds count from the first picture of a town (12 people of its crowd, and the camera away
+//                        from the world's middle, where the game's loading room is), not from the first frame
+//   57:                  the frame times up to here
+//   57:key=value         and a setting changed
+//   137:sample=25        the SDK's function sampler for so many seconds (Switch, with switch_profile_stacks = true and
+//                        switch_profile_stacks_for_s above 0, or it runs all the time)
+//   163:stacks=15        the game threads' call chains for so many seconds (ac1_stacks.cpp)
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/platform.h>
@@ -21,8 +29,13 @@
 REXCVAR_DECLARE(bool, banjo_show_fps);  // profiler/profiler.cpp
 REXCVAR_DEFINE_STRING(ac1_set_at, "", "Assassin's Creed",
                       "Diagnostic: 'seconds:key=value;seconds:key=value', settings changed at so many seconds after the "
-                      "start; the log has the frame times between two changes ('seconds:' alone: only those). Empty: off")
+                      "start ('town;' first: after a town is on the screen); the log has the frame times between two "
+                      "changes ('seconds:' alone: only those). Empty: off. All of it: src/ac1_schedule.cpp")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+#if REX_PLATFORM_SWITCH
+extern "C" void RexSwitchPerfSampleFor(unsigned seconds);  // sdk/src/ui/switch_perf.cpp
+#endif
 
 namespace {
 
@@ -41,17 +54,23 @@ double CpuSeconds() {
 
 namespace ac1 {
 
-// Once a frame, on the thread of the renderer's stage.
-void ScheduleFrame() {
+bool Crowded();                  // ac1_crowd.cpp
+void SampleStacks(int seconds);  // ac1_stacks.cpp
+
+// Once a frame, on the thread of the renderer's stage; eye: where the camera is.
+void ScheduleFrame(const float (&eye)[3]) {
   struct Change {
     double at;
     std::string key, value;
   };
+  static bool wait_for_town = false;
   static const std::vector<Change> changes = [] {
     std::vector<Change> out;
     std::stringstream text(REXCVAR_GET(ac1_set_at));
     for (std::string item; std::getline(text, item, ';');) {
       const size_t colon = item.find(':'), equals = item.find('=');
+      if (item == "town")
+        wait_for_town = true;
       if (colon == std::string::npos)
         continue;
       Change c{std::atof(item.c_str()), "", ""};
@@ -68,6 +87,13 @@ void ScheduleFrame() {
   if (next >= changes.size())
     return;
   using Clock = std::chrono::steady_clock;
+  if (wait_for_town) {
+    if (!Crowded() || eye[0] * eye[0] + eye[1] * eye[1] + eye[2] * eye[2] < 400.0f)
+      return;
+    wait_for_town = false;
+    REXLOG_INFO("[ac1] schedule: a town, the camera at {:.2f} {:.2f} {:.2f}; its seconds count from here", eye[0], eye[1],
+                eye[2]);
+  }
   static const auto start = Clock::now();
   static auto last = start;
   static double since = 0, cpu_since = 0;
@@ -98,6 +124,17 @@ void ScheduleFrame() {
     const Change& c = changes[next];
     if (c.key.empty())
       continue;
+    const int value = std::atoi(c.value.c_str());
+    if (c.key == "stacks" || c.key == "sample") {
+      REXLOG_INFO("[ac1] schedule, {:.0f} s: {} for {} s", t, c.key, value);
+      if (c.key == "stacks")
+        SampleStacks(value);
+#if REX_PLATFORM_SWITCH
+      else
+        RexSwitchPerfSampleFor(unsigned(value));
+#endif
+      continue;
+    }
     REXLOG_INFO("[ac1] schedule, {:.0f} s: {} = {}{}", t, c.key, c.value,
                 rex::cvar::SetFlagByName(c.key, c.value) ? "" : ": NOT taken");
     if (c.key == "banjo_show_fps")  // read at start otherwise: here the sign for the player that the still part is over

@@ -23,6 +23,7 @@
 #include <rex/system/xmemory.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <map>
@@ -95,10 +96,14 @@ void Note(uint32_t percent, uint32_t region, uint32_t now, uint32_t target, uint
   last = t;
 }
 
+std::atomic<bool> g_crowded{false};  // a herder has had 12 people: a town, not the few of a small scene
+
 REX_FUNC(Ac1CrowdDensity) {
   const uint32_t region = Load(base, ctx.r4.u32 + 0x54);
   const uint32_t herder = Load(base, ctx.r3.u32 + 0x24);
   sub_82521EB8(ctx, base);
+  if (!g_crowded.load(std::memory_order_relaxed) && Load(base, herder + 0x1C) >> 18 >= 12)
+    g_crowded.store(true, std::memory_order_relaxed);
   const uint32_t percent = uint32_t(REXCVAR_GET(ac1_crowd_size));
   {
     std::lock_guard lock(g_mutex);
@@ -238,6 +243,8 @@ void AddRows(std::vector<blur::GameMenuDialog::Setting>& settings, int language,
 namespace ac1 {
 
 void AddMenuRows() { blur::SetGameMenuRows(AddRows); }
+
+bool Crowded() { return g_crowded.load(std::memory_order_relaxed); }
 
 void RegisterCrowd() {
   auto* memory = REX_KERNEL_MEMORY();

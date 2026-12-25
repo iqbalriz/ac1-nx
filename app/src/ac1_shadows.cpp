@@ -119,7 +119,7 @@ REX_EXTERN(sub_8282DC28);
 REX_EXTERN(sub_8282DC30);
 
 namespace ac1 {
-void ScheduleFrame();  // ac1_schedule.cpp
+void ScheduleFrame(const float (&eye)[3]);  // ac1_schedule.cpp
 }
 
 namespace {
@@ -390,7 +390,8 @@ void LogCasters(uint8_t* base, uint32_t renderer) {
 REX_FUNC(Ac1HiddenSetup) {
   const uint32_t renderer = ctx.r3.u32;
   ++g_frame;
-  ac1::ScheduleFrame();
+  if (const uint32_t view = base[renderer + 0x110] ? Load(base, renderer + 0x1C64) : 0)  // not made yet at the first frames
+    ac1::ScheduleFrame({LoadF(base, view + 0x70), LoadF(base, view + 0x74), LoadF(base, view + 0x78)});
   static uint32_t game_size = 0;  // +0x2A08 as the game left it, while ac1_job_size has raised it
   if (game_size)
     Store(base, renderer + 0x2A08, game_size);
