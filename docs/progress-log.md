@@ -302,3 +302,27 @@
     (off in a player's settings now), and the one of 1.65 s was the diagnostic's own frame capture (deadpool_frame_diag_at_s = 200), not the game.
   - The next console test (`console_test1/ac1_run5.toml`): 576 lines, half the crowd; then the whole crowd, the same at 720 lines, then with nothing done in
     turns; then a walk at a 30 cap with the crowd by the frame rate, the images' fixed display slot and the dynamic resolution (540 to 720) in turns.
+- 2026-12-26, console test K (NRO 76317398, `console_test1/ac1_run5.toml`, 576 lines handheld, normal clocks; data in `console_test1/run5`, tables by
+  `out/play/phases.py`, `walkwin.py`, `threads_by_phase.py`, `hostshare.py`). The game settings changed by themselves, the player stood still, then walked:
+
+  | town s | what | fps | frame time half / 95 % | CPU ms a frame | render thread | GPU |
+  |---|---|---|---|---|---|---|
+  | (test E2) | 105 people, 720 lines | 17.45 | 57 / - | 195 | 27.5 | 38 |
+  | 275-305 | 103 people, nothing in turns | 24.24 | 40.9 / 45.5 | 141 | 28.3 | 31.5 |
+  | 136-235 | 103 people, far shadows and hidden test every 3rd frame, jobs of 4 | 27.4 | 36.1 / 41 | 124 | 21.6 | 27.2 |
+  | 240-270 | the same, dynamic resolution (up to 720 lines) | 27.26 | 36.4 / 40.5 | 126 | 21.8 | 33.8 |
+  | 60-136 | 54 people | 34.1 to 34.8 | 28.8 / 33 | 97 | 19.8 | 25.8 |
+  | 305-570 | walking, cap 30, crowd by the frame rate (41 to 81 people) | 29.7 to 29.9 | 33.3 / 36 to 38 | 83 to 87 | 13 to 15 | 23 to 26 |
+  | 570-750 | the same with the dynamic resolution, more people (47 to 101) | 29.0 to 29.3 | 33.5 / 40 to 41 | 100 | 16.4 | 28.7 |
+
+  - The second round's code gave on the console what it gave on the PC: the same picture and crowd went from 195 to 141 ms (-28 %, and 576 lines).
+    All cores stand at 340 % whenever the frame rate is not capped: at the test spot the CPU is the limit, about 113 ms a frame are there at 30 fps.
+    The whole crowd needs 11 ms (10 %) less for that, and some margin.
+  - Evenness of the walk: 8.3 % of the frames over 40 ms, 0.55 % over 50. An image stayed two refreshes in 81 to 88 % of the cases, three in 7.5 to
+    12.6 %. `street12_present_two_refreshes` did not help (10.0 and 12.6 % against 7.5 and 8.1). The dynamic resolution with a budget of 31.5 ms makes it
+    less even (99th percentile 52 ms against 43).
+  - 136 frames over 45 ms in 460 s of walking in which the game's own thread took that long. A third of them stand at our own log lines (34 at the 10 s
+    pacing lines, 12 at the 15 s file lines, 6 at the memory lines): a player's settings write none. The next test should log less.
+  - 1,900 pipelines were built at their first draw in the walk (4.5 s in all, 39 ms a second at worst), 169 shader variants compiled in the background, nearly
+    all in the first minute: first visits, to be covered by the lists of the release.
+  - No error, no crash; the bones waited at most 12 ms.
