@@ -1223,6 +1223,7 @@ int GameMenuDialog::RowCount() const {
 }
 
 void GameMenuDialog::OnDraw(ImGuiIO& io) {
+  StepScript();  // ac1-nx: WantsFrame is not asked while another dialog (the frame counter) wants the frame already
   if (state_ == State::kClosed)
     return;
   rex::ui::NoteGameInputBlockDrawn();  // port 524 (lp3-nx): the input block holds while the menu is drawn

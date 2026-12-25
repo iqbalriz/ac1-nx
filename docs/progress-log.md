@@ -175,3 +175,10 @@
   (ac1_stacks.cpp) starts a libnx thread there, before the game's threads for a sampler, behind them otherwise; ac1_keys.cpp's
   wait dump had the same call. Before that point the run was right: the menu's rows change the crowd (100 to 50 % within ten
   seconds) and the distant shadows live and write both to the toml, the schedule waits for the town, no errors.
+- The fixed build (02b25560) in the emulator: emu15 the console test's own schedule from start to end (every step, the call-chain
+  sampler too: 5,760 rounds in 15 s; no crash, no errors; one pause of 10 s in which the whole emulator stood still, not seen
+  in any other run), emu16 the menu in a picture ("Crowd size 50 %", "Distant shadows Every 3rd frame", the help text under them),
+  emu17 45 s of the town's sound from `audio_dump_s`: peak 0.15, no 187.5 Hz comb. The emulator's clock (the log's times) runs
+  25 s behind the PC's, and its own volume was at 0 %, so a recording of its output says nothing: use the game's own dump.
+- `menu_script` was not asked for its presses while the frame counter showed (ImGuiDrawer asks the dialogs for a frame only until
+  one wants it): the menu steps it in OnDraw too. Test runs only; the buttons that open the menu go another way.
