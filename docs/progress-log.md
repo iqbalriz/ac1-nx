@@ -182,3 +182,11 @@
   25 s behind the PC's, and its own volume was at 0 %, so a recording of its output says nothing: use the game's own dump.
 - `menu_script` was not asked for its presses while the frame counter showed (ImGuiDrawer asks the dialogs for a frame only until
   one wants it): the menu steps it in OnDraw too. Test runs only; the buttons that open the menu go another way.
+- The visibility test sub_827D81C8 (with 827D8428 and the two box-against-planes leaves 827B7DD0 and 827B7FF0; 3 of 178 units of
+  the town's samples with its callers) as an exact native: app/src/cpu/hot/ac1_hand_visible.h, `ac1_hand_visible`. Four planes at
+  once instead of one after the other, the same sums in the same order. tools/tests/ac1_visible_native compares it with the
+  generated code: 2,000,000 random calls on the PC and 60,000 with the console's compiler under qemu, 0 different (memory, r1, r3
+  in 64 bits, the flush mode). 0.17 to 0.20 us a call before, 0.10 to 0.12 after (PC). It needs a new code generation (hand.txt).
+- Counting run for the next generation (290 s, standing and walking in Damascus, PC): 888 copies counted (out/hot_insns.json,
+  out/hot_entries.json), 662.9 M indirect calls at 8,137 places, 71.5 % of them to their place's most frequent target; 396 places
+  more get a direct call, 57 lose the one-entry cache.

@@ -312,6 +312,10 @@ REXCVAR_DEFINE_BOOL(ac1_hand_resample, true, "AC1/Enhancements",
                     "Hand-written native of XAudio's 16-bit mono sample-rate converter (sub_828CF3E0): the same samples, "
                     "bit for bit (tools/tests/ac1_audio_natives)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_visible, true, "AC1/Enhancements",
+                    "Hand-written native of the scene's visibility test (sub_827D81C8: an object's box against the view's "
+                    "planes and the shadow maps', four planes at once): the same answers (tools/tests/ac1_visible_native)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 
 // Port 438 (2026-11-30; Theft4-NX's theft4_merged_loads_verify, its U31 c2a5bf5): the PC test of the copies' merged
@@ -372,11 +376,11 @@ uint8_t g_state[kNatives] = {};
 namespace {
 constexpr const char* kNames[kNatives] = {"memcpy", "memset", "constant writers", "state flush writers",
                                           "XAudio voice filter", "XAudio channel mix", "XAudio reverb",
-                                          "XAudio sample-rate converter", "XMemCpy"};
+                                          "XAudio sample-rate converter", "XMemCpy", "visibility test"};
 constexpr const char* kKeys[kNatives] = {"banjo_hand_memcpy", "banjo_hand_memset", "banjo_hand_constants",
                                          "banjo_hand_state_flush", "banjo_hand_audio_filter",
                                          "banjo_hand_xaudio_mix", "ac1_hand_reverb", "ac1_hand_resample",
-                                         "ac1_hand_xmemcpy"};
+                                         "ac1_hand_xmemcpy", "ac1_hand_visible"};
 bool Own(uint32_t which) {
   return which == kMemcpy           ? bool(REXCVAR_GET(banjo_hand_memcpy))
          : which == kMemset         ? bool(REXCVAR_GET(banjo_hand_memset))
@@ -386,6 +390,7 @@ bool Own(uint32_t which) {
          : which == kReverb         ? bool(REXCVAR_GET(ac1_hand_reverb))
          : which == kResample       ? bool(REXCVAR_GET(ac1_hand_resample))
          : which == kXMemCpy        ? bool(REXCVAR_GET(ac1_hand_xmemcpy))
+         : which == kVisible        ? bool(REXCVAR_GET(ac1_hand_visible))
                                     : bool(REXCVAR_GET(banjo_hand_xaudio_mix));
 }
 // banjo_hot_count: calls by size, bucket 0 = size 0, bucket k = sizes [2^(k-1), 2^k).

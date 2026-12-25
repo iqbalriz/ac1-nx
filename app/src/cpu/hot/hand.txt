@@ -25,3 +25,5 @@
 828B51E8 inexact   # XAudio's reverb, pgr4-nx's native adapted (ac1_hand_reverb.h)
 828CF3E0 inexact   # XAudio's 16-bit mono sample-rate converter (ac1_hand_resample.h)
 82130C60 inexact   # XMemCpy, pgr4-nx's native without the frame's words (ac1_hand_xmemcpy.h)
+# ac1-nx (2026-12-25): the scene's visibility test (1.7 % of all processor time in the town). tools/tests/ac1_visible_native.
+827D81C8 inexact   # an object's box against the view's planes and the shadow maps' (ac1_hand_visible.h)

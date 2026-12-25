@@ -88,7 +88,8 @@ enum : uint32_t {
   kReverb = 6,    // ac1-nx: ac1_hand_reverb.h
   kResample = 7,  // ac1-nx: ac1_hand_resample.h
   kXMemCpy = 8,   // ac1-nx: ac1_hand_xmemcpy.h
-  kNatives = 9
+  kVisible = 9,   // ac1-nx: ac1_hand_visible.h
+  kNatives = 10
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -882,5 +883,7 @@ template <class S>
 #include "cpu/hot/ac1_hand_reverb.h"
 #include "cpu/hot/ac1_hand_resample.h"
 #include "cpu/hot/ac1_hand_xmemcpy.h"
+// ac1-nx (2026-12-25): the scene's visibility test.
+#include "cpu/hot/ac1_hand_visible.h"
 
 }  // namespace banjo::hand
