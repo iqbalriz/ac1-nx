@@ -190,3 +190,17 @@
 - Counting run for the next generation (290 s, standing and walking in Damascus, PC): 888 copies counted (out/hot_insns.json,
   out/hot_entries.json), 662.9 M indirect calls at 8,137 places, 71.5 % of them to their place's most frequent target; 396 places
   more get a direct call, 57 lose the one-entry cache.
+- 2026-12-25, why the town's busiest functions ran without a machine copy: `app/src/renut_branch_thunks.inc` (tools/branch_thunks.py;
+  no other port has the file) names 171 times a register helper as a thunk's target (`__restgprlr_28` ...), and
+  tools/localize_native.py takes every name in the sources for a function an app hook may replace. So a function that saves
+  registers was refused as a part of another one's copy (2,406 times in this generation, and 692 "may replace it"), and a copy's own
+  restore stayed a real call. The list names the originals now (`__imp____restgprlr_28`), which the scans leave out. On the raw
+  generation, with the same limits: 881 copies take in 9,139 functions instead of 3,428, with the town's list (1,076 copies)
+  11,291 instead of 4,190; no refusal of a helper is left.
+- The same scans read the code generator's own sources, which name the helpers from register 14 on as strings: 15 refusals here, 47 in
+  Kane & Lynch, 43 in Transformers, and what is live behind such a call was unknown. `direct_calls.generator_source` leaves those
+  two folders out of the three scans by name (localize_native, dead_ctx_defs, call_reloads); the only names that drop out are the
+  eight helpers and `xstart`. RENUT_GENERATOR_NAMES_HOOK=1: as before. tools/tests/generator_names_test.py.
+- After a new generation, count the refusals: `grep -h "an app hook may replace" app/generated/hot/n_*.h`, by name. A name that is no
+  hook of the port is a mistake of the scan. (The finished text shows no helper calls any more, inline_save_rest.py has put them in
+  line; count in the copies' heads or on a raw generation, out/play/closures_raw.py.)

@@ -42,6 +42,19 @@ SOURCES = [os.path.join(APP, 'src'), os.path.join(SDK, 'src'), os.path.join(SDK,
 # because of a comment in cvar_menu.cpp). The .txt files (localized.txt among them) are still read whole; the tomls and CMakeLists.txt
 # without their # comments (2026-10-19).
 CODE_SUFFIXES = ('.cpp', '.cc', '.c', '.h', '.hpp', '.inc')
+# ac1-nx (2026-12-25): the code generator's own sources (sdk/src/codegen, sdk/include/rex/codegen) run on the PC that makes
+# the code, never in the game: a name there hooks nothing. They name the helpers that save and restore every register
+# (__savegprlr_14, __restgprlr_14 and their like) as strings, so the scans for hooks took those for functions an app hook may
+# replace: the functions that save r14 to r31, a game's largest, stayed out of the machine copies (47 refusals in
+# Kane & Lynch, 43 in Transformers), and what is live behind a call of such a helper was unknown.
+# RENUT_GENERATOR_NAMES_HOOK=1: read as well, as before.
+GENERATOR_DIRS = () if os.environ.get('RENUT_GENERATOR_NAMES_HOOK', '0') == '1' else (
+    os.path.normcase(os.path.join(SDK, 'src', 'codegen')), os.path.normcase(os.path.join(SDK, 'include', 'rex', 'codegen')))
+
+
+def generator_source(folder):
+    folder = os.path.normcase(os.path.abspath(folder))
+    return any(folder == g or folder.startswith(g + os.sep) for g in GENERATOR_DIRS)
 
 
 def CodeOnly(text):

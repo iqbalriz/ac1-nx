@@ -137,7 +137,8 @@ def hooked_named(gen, files, hooked, direct_calls):
                 out.add(m.group(2))
     for root in direct_calls.SOURCES:
         paths = [root] if os.path.isfile(root) else [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs
-                                                      if f.endswith(direct_calls.CODE_SUFFIXES + ('.toml', '.txt'))]
+                                                      if f.endswith(direct_calls.CODE_SUFFIXES + ('.toml', '.txt'))
+                                                      and not direct_calls.generator_source(d)]
         for path in paths:
             try:
                 text = open(path, encoding='utf-8', errors='ignore').read()

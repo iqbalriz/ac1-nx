@@ -65,6 +65,14 @@ class Find(unittest.TestCase):
         self.assertIn('RENUT_BRANCH_THUNK(0x82000040, sub_82000010)\n', bt.render({0x82000040: 0x82000010}))
         self.assertIn('RENUT_BRANCH_THUNK(0x82000040, rex_memcpy)\n', bt.render({0x82000040: 0x82210008}, names))
 
+    def test_a_register_helper_is_named_by_its_original(self):
+        # Its plain name would read as a hook of the helper in localize_native.py (ac1-nx, 2026-12-25).
+        names = {0x82000010: '__restgprlr_28', 0x82000014: '__savevmx_64', 0x82000018: '__restore_all'}
+        out = bt.render({0x82000040: 0x82000010, 0x82000044: 0x82000014, 0x82000048: 0x82000018}, names)
+        self.assertIn('RENUT_BRANCH_THUNK(0x82000040, __imp____restgprlr_28)\n', out)
+        self.assertIn('RENUT_BRANCH_THUNK(0x82000044, __imp____savevmx_64)\n', out)
+        self.assertIn('RENUT_BRANCH_THUNK(0x82000048, __restore_all)\n', out)
+
 
 if __name__ == '__main__':
     unittest.main()

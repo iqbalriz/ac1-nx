@@ -75,12 +75,16 @@ def named_functions(gen):
 
 
 def hooked_names(names):
-    """The named functions the port's own sources mention (a hook by name replaces the generated body)."""
+    """The named functions the port's own sources mention (a hook by name replaces the generated body). ac1-nx (2026-12-25):
+    in code, not in a comment, and not in the code generator's sources (direct_calls.generator_source)."""
+    import direct_calls
     found = set()
     roots = [os.path.join(lds.ROOT, 'app', 'src'), os.path.join(lds.ROOT, 'sdk', 'src'),
              os.path.join(lds.ROOT, 'sdk', 'include')]
     for root in roots:
         for d, _, fs in os.walk(root):
+            if direct_calls.generator_source(d):
+                continue
             for f in fs:
                 if not f.endswith(('.cpp', '.h', '.hpp', '.inc', '.c')):
                     continue
@@ -88,6 +92,8 @@ def hooked_names(names):
                     text = open(os.path.join(d, f), encoding='utf-8', errors='ignore').read()
                 except OSError:
                     continue
+                if direct_calls.GENERATOR_DIRS:
+                    text = direct_calls.CodeOnly(text)
                 found |= names & set(re.findall(r'\b[A-Za-z_]\w*\b', text))
     return found
 

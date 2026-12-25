@@ -66,6 +66,7 @@ import reg_liveness as reg_liveness_mod  # noqa: E402  (sasrt-nx 2026-11-12, sta
 # taken back when the index reads it (tools/switch_hot_bulk.py reads the final tree; post_codegen.py runs this tool on the
 # restored one). RENUT_LOCALIZE_CARD_RUNS=0: the lines as they are (the wraps then keep a function out of the copies'
 # closure forms, as before the port).
+from direct_calls import generator_source  # noqa: E402  (ac1-nx, 2026-12-25)
 import gen_card_runs as card_runs_mod  # noqa: E402
 CARD_RUNS_RESTORE = os.environ.get('RENUT_LOCALIZE_CARD_RUNS', '1') != '0'
 
@@ -1183,6 +1184,8 @@ class Hooks:
             for d, _, fs in os.walk(root):
                 if os.path.abspath(d).startswith(os.path.abspath(os.path.join(APP, 'src', 'cpu', 'hot'))):
                     continue  # the list of the natives themselves
+                if generator_source(d):
+                    continue  # ac1-nx (2026-12-25): the code generator, not a part of the game
                 for fn in fs:
                     if fn.endswith(('.cpp', '.h', '.inc', '.hpp', '.c')):
                         paths.append((os.path.join(d, fn), False))
