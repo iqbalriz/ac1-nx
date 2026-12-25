@@ -1,4 +1,10 @@
-// ac1-nx (2026-12-25): the two far shadow maps, each drawn every second frame (ac1_far_shadows_half, a picture change, off).
+// ac1-nx (2026-12-25): work of the renderer done in turns instead of at every frame, two options, both off:
+// 1. the two far shadow maps, each drawn every second frame or less often (ac1_far_shadows_every, a picture change);
+// 2. the test of what is hidden, every second frame or less often (ac1_hidden_test_every).
+// With both at 3 every frame has one of the three: far map 1 (785 draws in the captured frame), the test (828), far map 0
+// (215); with both at 2, map 1 in the one frame, the test and map 0 in the other.
+//
+// 1. The far shadow maps
 //
 // The renderer draws the sun's shadows into one 4096x1024 texture, four maps side by side, every frame. They are squares
 // around the camera: map 0 (x = 0) counts from 92 to 256 m, map 1 (1024) from 24 to 92 m, map 2 (2048) from 4 to 24 m, map 3
@@ -23,6 +29,35 @@
 // Leaving out more casters with the same picture gains nothing: with the sweeps cut where they fall below everything in the
 // picture, 0 of 1,181 fell away in that frame (ac1_casters_at_s; the terrain's pieces lie under all of it).
 //
+// 2. The test of what is hidden
+//
+// Before the shadows the renderer draws the objects in view once into a depth buffer of the picture's size (up to 300 as
+// they are, a box for each other one), with an occlusion query around each. The buffer is thrown away; the main pass then
+// leaves out every object whose query counted nearly no samples (0x82136E80 with mode 2). In a captured frame of Damascus
+// the test is 828 of 3,688 draws, and saves 959 of the main pass's 2,014.
+// The renderer here answers each query with the object's newest count, a frame or two old, and not older than 4 frames; an
+// object without one counts as visible (d3d/hooks/state.cpp). So the test can be left out of a frame, and the main pass gets
+// the counts from before: what comes out from behind something appears a frame later at most (for "every second frame").
+// It is not left out when the camera has moved more than half a metre since the last one (a cut, a fall).
+// How: the game has a switch for it, the renderer's byte +0x109, set anew at every frame start. It is off here for the two
+// stages alone, so the main pass (its mode at +0x10C, made at the same time) still asks for the counts.
+// - 0x8282DA58 "VisSetup" makes the test's drawing jobs; its job group (+0x31BC the jobs, +0x31C0 their number, +0x31C4 those
+//   left, +0x31C8 and +0x31C9 its state) is made empty here, as the stage itself makes it with nothing in view.
+// - 0x8282DB18, the shadow setup below, runs their command buffers first (0x8282CC10, which also counts the run at +0x1C54).
+// - The main pass finds an object's query in a map by the object's number (+0x292C, 8,192 numbers of 2 bytes: the job << 13
+//   and the place in the job's +0x28F0 list), which each test fills in for what is in view and which the game never clears.
+//   Something that came into view after the last test had whatever was in that memory (a crash when Damascus loaded), so the
+//   map is cleared once: 0 is the first job's first query, and the object, without a count of its own, is visible.
+//
+// 3. The size of a drawing job (ac1_job_size; exact)
+//
+// The renderer cuts its lists into jobs of 32 objects (the shadows, most of the picture), 64 or 128 (the test's boxes), times
+// +0x2A08: 1, and 2 when the command buffers of a frame took more than 4 MB, until they take less than 3 (0x8282BFC0, in the
+// first stage here). Each job begins with some 300 calls that set every state (0x821334D0), a command buffer's begin and end
+// around it, and the renderer here copies the whole state for a buffer's first draw. Larger jobs draw the same in the same
+// order. Only the shadows' and the picture's jobs, made after the first stage: the test of what is hidden keeps the game's
+// size, for each of the five recording threads has 1,536 queries (0x8282BC80) and nothing checks that.
+//
 // The stages of the renderer (0x8282DED8 makes them) reach their functions through pointers, so the function table is
 // enough: no code generation.
 // - 0x8282DB18 "VisRunAndShadowSetup" makes each map's list of drawing jobs from the objects the map sees (their number at
@@ -40,6 +75,7 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -48,13 +84,25 @@
 #include <cstdint>
 #include <cstdio>
 
-REXCVAR_DEFINE_BOOL(ac1_far_shadows_half, false, "Assassin's Creed",
-                    "NOT exact: the two shadow maps for what is more than 24 m away are drawn in turns, each every second "
-                    "frame (a kept one is read where it belongs, so nothing that stands still changes; the shadow of "
-                    "something that moves out there is one frame old; both are drawn while the camera turns fast). Fewer "
-                    "draws: less CPU and GPU work. At once");
+REXCVAR_DEFINE_INT32(ac1_far_shadows_every, 1, "Assassin's Creed",
+                     "NOT exact unless 1: each of the two shadow maps for what is more than 24 m away is drawn every so many "
+                     "frames, in turns (a kept one is read where it belongs, so nothing that stands still changes; the "
+                     "shadow of something that moves out there is a frame old or more; both are drawn while the camera "
+                     "turns fast). Fewer draws: less CPU and GPU work. At once")
+    .range(1, 4);
+REXCVAR_DEFINE_INT32(ac1_hidden_test_every, 1, "Assassin's Creed",
+                     "NOT exact unless 1: the game's test of what is hidden behind something (it draws all in view an extra "
+                     "time for it) runs every so many frames; in between the last answers hold, so what comes out from "
+                     "behind something can appear a frame later per frame left out. Fewer draws: less CPU and GPU work. "
+                     "At once")
+    .range(1, 4);
+REXCVAR_DEFINE_INT32(ac1_job_size, 1, "Assassin's Creed",
+                     "The drawing jobs of the shadows and of the picture hold this many times the game's own 32 or 64 objects "
+                     "(1: the game's choice, which is 2 in frames with much to draw). Exact: the same draws in the same "
+                     "order, with fewer state resets, but less to share out between the threads. At once")
+    .range(1, 8);
 REXCVAR_DEFINE_INT32(ac1_far_shadows_hold_from_s, 0, "Assassin's Creed",
-                     "Diagnostic of ac1_far_shadows_half: from this many seconds after the start the far maps are not drawn "
+                     "Diagnostic of ac1_far_shadows_every: from this many seconds after the start the far maps are not drawn "
                      "again at all, whatever the camera does (a mistake in where they are read would show). 0: off");
 REXCVAR_DEFINE_INT32(ac1_far_shadows_hold_s, 20, "Assassin's Creed", "ac1_far_shadows_hold_from_s: for how many seconds");
 REXCVAR_DEFINE_INT32(ac1_shadow_log_from_s, 0, "Assassin's Creed",
@@ -65,18 +113,24 @@ REXCVAR_DEFINE_INT32(ac1_casters_at_s, 0, "Assassin's Creed",
                      "Diagnostic: this many seconds after the start, one frame's visible objects and shadow casters go to "
                      "ac1_casters.bin in the program's folder. 0: off");
 
+REX_EXTERN(sub_8282DA58);
 REX_EXTERN(sub_8282DB18);
 REX_EXTERN(sub_8282DC28);
 REX_EXTERN(sub_8282DC30);
 
+namespace ac1 {
+void ScheduleFrame();  // ac1_schedule.cpp
+}
+
 namespace {
 
-constexpr uint32_t kSetup = 0x8282DB18, kRun0 = 0x8282DC28, kRun1 = 0x8282DC30;
+constexpr uint32_t kHiddenSetup = 0x8282DA58, kSetup = 0x8282DB18, kRun0 = 0x8282DC28, kRun1 = 0x8282DC30;
 constexpr uint32_t kFarMaps = 2;         // maps 0 and 1
 constexpr float kFarthestShift = 0.5f;   // metres: map 1 reaches 0.68 m further than it counts, map 0 2 m
 constexpr float kFarthestDepth = 4.0f;   // metres between the held depth origin and the camera's
 constexpr float kFarthestTurn = 0.99939f;  // the cosine of 2 degrees
 constexpr double kOldest = 0.25;         // seconds
+constexpr float kFarthestStep = 0.5f;    // metres of the camera between two tests of what is hidden
 
 using Clock = std::chrono::steady_clock;
 const auto g_start = Clock::now();
@@ -105,12 +159,24 @@ struct State {
   std::array<Map, kFarMaps> maps;
   std::array<Written, 9> written;  // the numbers of the game this file wrote over
   uint32_t written_count = 0;
-  uint32_t frame = 0;
   uint64_t drawn = 0, kept = 0, turned = 0;
   Clock::time_point report;
 };
 State g;  // one renderer, its setup stage once a frame
 std::atomic<bool> g_keep[kFarMaps];
+uint32_t g_frame = 0;  // the renderer's frames, counted by its first stage here
+
+struct Hidden {
+  bool ran = false;  // a test before this frame, made with:
+  std::array<float, 3> eye;
+  Clock::time_point when;
+  uint32_t since = 0;  // the frames without one since
+  bool skip = false;   // this frame's
+  uint32_t map = 0;    // the game's map from an object's number to its query, once cleared
+  uint64_t tests = 0, skipped = 0;
+  Clock::time_point report;
+};
+Hidden h;
 
 void Write(uint8_t* base, uint32_t address, float value) {
   const uint32_t put = std::bit_cast<uint32_t>(value);
@@ -141,7 +207,8 @@ void Decide(uint8_t* base, uint32_t renderer) {
   const uint32_t data = Load(base, renderer + 0xDC), view = Load(base, renderer + 0x1C64);
   g_keep[0] = g_keep[1] = false;
   Restore(base);
-  if (!data || !view || !REXCVAR_GET(ac1_far_shadows_half) || !base[renderer + 0x101] || !base[renderer + 0x110]) {
+  const uint32_t every = uint32_t(REXCVAR_GET(ac1_far_shadows_every));
+  if (!data || !view || every <= 1 || !base[renderer + 0x101] || !base[renderer + 0x110]) {
     g.held = false;
     g.maps = {};
     g.data = data;
@@ -172,15 +239,14 @@ void Decide(uint8_t* base, uint32_t renderer) {
   std::array<float, 18> planes;
   for (uint32_t i = 0; i < 18; ++i)
     planes[i] = LoadF(base, view + 0xC0 + 0x10 * (i / 3) + 4 * (i % 3));
-  ++g.frame;
   for (uint32_t i = 0; i < kFarMaps; ++i) {
     Map& m = g.maps[i];
-    const bool turn = (g.frame & 1) == (i & 1);
+    const bool turn = g_frame % every == (i == 1 ? 0 : every - 1);
     const std::array<float, 2> shift{m.origin[0] - origin[0], m.origin[1] - origin[1]};
     const bool recent = std::abs(shift[0]) < kFarthestShift && std::abs(shift[1]) < kFarthestShift &&
                         std::chrono::duration<double>(now - m.when).count() < kOldest;
     const bool turned = m.drawn && Turned(m.planes, planes);
-    g.turned += !turn && turned;
+    g.turned += !turn && recent && turned;
     if (m.drawn && (hold || (!turn && recent && !turned))) {
       Write(base, data + 0xB0 + 4 * i, m.offset[0] + LoadF(base, data + 0x90 + 4 * i) * shift[0]);
       Write(base, data + 0xC0 + 4 * i, m.offset[1] + LoadF(base, data + 0xA0 + 4 * i) * shift[1]);
@@ -204,6 +270,49 @@ void Decide(uint8_t* base, uint32_t renderer) {
     g.report = now;
     g.drawn = g.kept = g.turned = 0;
   }
+}
+
+// Whether this frame goes without the test of what is hidden.
+bool SkipHiddenTest(uint8_t* base, uint32_t renderer) {
+  const uint32_t every = uint32_t(REXCVAR_GET(ac1_hidden_test_every)), view = Load(base, renderer + 0x1C64);
+  if (every <= 1 || !view || !base[renderer + 0x110] || !base[renderer + 0x109]) {
+    h.ran = false;
+    return false;
+  }
+  if (const uint32_t map = Load(base, renderer + 0x292C); map != h.map) {
+    if (map)
+      std::memset(base + map, 0, 0x2000 * 2);
+    h.map = map;
+    h.ran = false;
+  }
+  const auto now = Clock::now();
+  std::array<float, 3> eye;
+  float step = 0;
+  for (uint32_t i = 0; i < 3; ++i) {
+    eye[i] = LoadF(base, view + 0x70 + 4 * i);
+    step += (eye[i] - h.eye[i]) * (eye[i] - h.eye[i]);
+  }
+  const bool turn = g_frame % every == 1;
+  const bool skip = h.ran && !turn && h.since + 1 < every && step < kFarthestStep * kFarthestStep &&
+                    std::chrono::duration<double>(now - h.when).count() < kOldest;
+  if (skip) {
+    ++h.since;
+    ++h.skipped;
+  } else {
+    h.ran = true;
+    h.since = 0;
+    h.eye = eye;
+    h.when = now;
+    ++h.tests;
+  }
+  if (now - h.report > std::chrono::seconds(10)) {
+    if (h.report != Clock::time_point{})
+      REXLOG_INFO("[ac1] the test of what is hidden: made in {} frames, left out in {} in 10 s; the eye at {:.2f} {:.2f} {:.2f}",
+                  h.tests, h.skipped, eye[0], eye[1], eye[2]);
+    h.report = now;
+    h.tests = h.skipped = 0;
+  }
+  return skip;
 }
 
 #pragma pack(push, 4)
@@ -278,6 +387,32 @@ void LogCasters(uint8_t* base, uint32_t renderer) {
   REXLOG_INFO("[ac1] ac1_casters.bin is written");
 }
 
+REX_FUNC(Ac1HiddenSetup) {
+  const uint32_t renderer = ctx.r3.u32;
+  ++g_frame;
+  ac1::ScheduleFrame();
+  static uint32_t game_size = 0;  // +0x2A08 as the game left it, while ac1_job_size has raised it
+  if (game_size)
+    Store(base, renderer + 0x2A08, game_size);
+  h.skip = SkipHiddenTest(base, renderer);
+  if (!h.skip) {
+    sub_8282DA58(ctx, base);
+  } else {
+    const uint8_t on = base[renderer + 0x109];
+    base[renderer + 0x109] = 0;
+    sub_8282DA58(ctx, base);
+    base[renderer + 0x109] = on;
+    base[renderer + 0x31C8] = base[renderer + 0x31C9] = 0;
+    Store(base, renderer + 0x31BC, Load(base, renderer + 0x36B8));
+    Store(base, renderer + 0x31C0, 0u);
+    Store(base, renderer + 0x31C4, 0u);
+  }
+  const uint32_t times = uint32_t(REXCVAR_GET(ac1_job_size)), size = Load(base, renderer + 0x2A08);
+  game_size = times > size ? size : 0;
+  if (game_size)
+    Store(base, renderer + 0x2A08, times);
+}
+
 REX_FUNC(Ac1ShadowSetup) {
   const uint32_t renderer = ctx.r3.u32;
   uint32_t seen[4];
@@ -291,7 +426,15 @@ REX_FUNC(Ac1ShadowSetup) {
   if (const uint32_t data = Load(base, renderer + 0xDC); log && data)
     for (uint32_t i = 0; i < 272; ++i)
       before[i] = Load(base, data + 4 * i);
-  sub_8282DB18(ctx, base);
+  if (h.skip) {
+    const uint8_t on = base[renderer + 0x109];
+    base[renderer + 0x109] = 0;
+    Store(base, renderer + 0x1C54, Load(base, renderer + 0x1C54) + 1);
+    sub_8282DB18(ctx, base);
+    base[renderer + 0x109] = on;
+  } else {
+    sub_8282DB18(ctx, base);
+  }
   if (log)
     Log(base, renderer, seen, before);
 }
@@ -312,9 +455,9 @@ namespace ac1 {
 
 void RegisterShadows() {
   auto* memory = REX_KERNEL_MEMORY();
-  if (!memory || !memory->SetFunction(kSetup, Ac1ShadowSetup) || !memory->SetFunction(kRun0, Ac1ShadowRun0) ||
-      !memory->SetFunction(kRun1, Ac1ShadowRun1))
-    REXLOG_WARN("[ac1] ac1_far_shadows_half: the game's functions could not be replaced, the shadows stay the game's");
+  if (!memory || !memory->SetFunction(kHiddenSetup, Ac1HiddenSetup) || !memory->SetFunction(kSetup, Ac1ShadowSetup) ||
+      !memory->SetFunction(kRun0, Ac1ShadowRun0) || !memory->SetFunction(kRun1, Ac1ShadowRun1))
+    REXLOG_WARN("[ac1] ac1_far_shadows_every, ac1_hidden_test_every: the game's functions could not be replaced");
 }
 
 }  // namespace ac1
