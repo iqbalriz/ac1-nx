@@ -550,6 +550,7 @@ set(RENUT_SOURCES
     src/ac1_keys.cpp
     src/ac1_crowd.cpp  # the crowd's size (ac1_crowd_size) and its row in the game menu
     src/ac1_stacks.cpp  # the game threads' call chains, sampled (ac1_stacks_from_s, a diagnostic)
+    src/ac1_shadows.cpp  # the far shadow maps every second frame (ac1_far_shadows_half, a row in the game menu)
     src/cpu/ac1_bink_hevc.cpp  # ac1-nx (2026-12-22, pgr4-nx's): the H.265 movies through Bink's video decode
     src/game_menu.cpp  # blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R on the Switch, F8 on the PC)
     src/gamer_picture.cpp  # pokersmash-nx (2026-11-25): the gamer picture from a Switch user's icon (keys off here)

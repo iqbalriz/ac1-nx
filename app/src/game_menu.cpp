@@ -4,13 +4,16 @@
 #include <algorithm>
 #include <atomic>  // pgr4-nx (2026-12-11): g_renut_game_menu_open
 #include <cfloat>
+#include <chrono>
 #include <cmath>
 #include <string>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <system_error>
+#include <vector>
 
 #include <imgui.h>
 
@@ -70,6 +73,13 @@ REXCVAR_DEFINE_STRING(menu_font, "System", "UI",
 REXCVAR_DEFINE_INT32(menu_background_opacity, 80, "UI",
                      "The game menu's black background, in percent opaque: 0 (the game shows through) to 100; 80 by "
                      "default (the user's choice; the menu's first look was 97). The menu changes it at once");
+
+// ac1-nx (2026-12-25): the menu in a test run without a controller (an emulator). On the PC the presses do not reach it:
+// Renut has its own copy of Dear ImGui there.
+REXCVAR_DEFINE_STRING(menu_script, "", "UI",
+                      "Test automation: presses for the game menu, 'seconds:KEY;seconds:KEY*times', the seconds since the "
+                      "start; MENU opens or closes it, UP, DOWN, LEFT and RIGHT move in it. Empty: off")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 // blur_keys.cpp: the frame cap from the next frame, and the one in force.
 void BlurSetFrameCapLive(int fps);
@@ -967,6 +977,54 @@ GameMenuDialog::~GameMenuDialog() {
   rex::ui::UnregisterBind("bind_game_menu");
   if (state_ != State::kClosed)
     rex::ui::SetGameInputBlocked(false);
+}
+
+void GameMenuDialog::StepScript() {
+  struct Press {
+    double at;
+    ImGuiKey key;  // none: MENU
+  };
+  static const std::vector<Press> script = [] {
+    std::vector<Press> out;
+    std::stringstream text(REXCVAR_GET(menu_script));
+    for (std::string item; std::getline(text, item, ';');) {
+      double at = 0;
+      char name[8] = {};
+      int times = 1;
+      if (std::sscanf(item.c_str(), " %lf:%7[A-Z]*%d", &at, name, &times) < 2)
+        continue;
+      const std::string key = name;
+      for (int i = 0; i < times; ++i)
+        out.push_back({at + 0.25 * i, key == "UP"      ? ImGuiKey_UpArrow
+                                      : key == "DOWN"  ? ImGuiKey_DownArrow
+                                      : key == "LEFT"  ? ImGuiKey_LeftArrow
+                                      : key == "RIGHT" ? ImGuiKey_RightArrow
+                                                       : ImGuiKey_None});
+    }
+    return out;
+  }();
+  if (script.empty())
+    return;
+  static const auto start = std::chrono::steady_clock::now();
+  static size_t next = 0;
+  static ImGuiKey held = ImGuiKey_None;
+  static double until = 0;
+  const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  if (held != ImGuiKey_None) {
+    if (now < until)
+      return;
+    GetIO().AddKeyEvent(held, false);
+    held = ImGuiKey_None;
+  } else if (next < script.size() && now >= script[next].at) {
+    const Press press = script[next++];
+    if (press.key == ImGuiKey_None) {
+      Toggle();
+      return;
+    }
+    GetIO().AddKeyEvent(press.key, true);
+    held = press.key;
+    until = now + 0.08;
+  }
 }
 
 void GameMenuDialog::Toggle() {

@@ -1580,6 +1580,15 @@ void ProfilerMain(void*) {
   // threads whose name starts so, for a thread whose instructions are to be told apart (a thousand a second instead of
   // a share of them).
   const std::string sample_thread = rex::cvar::GetFlagByName("switch_profile_stacks_thread");
+  // ac1-nx (2026-12-25): switch_profile_stacks_from_s and _for_s (the title's cvars): samples only from so many seconds
+  // after the start and for so long (0: always), so one run shows frame rates without the pauses and what runs.
+  const auto ticks_of = [&](const char* name) {
+    const std::string value = rex::cvar::GetFlagByName(name);
+    const long seconds = value.empty() ? 0 : std::strtol(value.c_str(), nullptr, 10);
+    return seconds > 0 ? u64(seconds) * tick_freq : 0;
+  };
+  const u64 window_from = ticks_of("switch_profile_stacks_from_s"), window_for = ticks_of("switch_profile_stacks_for_s");
+  const u64 window_zero = armGetSystemTick();
 
   u64 counters_last[kCounterCount]{};
   for (unsigned i = 0; i < kCounterCount; ++i) {
@@ -1623,9 +1632,12 @@ void ProfilerMain(void*) {
   size_t rr = 0;
   size_t mode_index = 0;
   while (true) {
-    __real_svcSleepThread(sample_stacks ? sample_interval_ns : kPassiveIntervalNs);
+    const u64 running = armGetSystemTick() - window_zero;
+    const bool sampling =
+        sample_stacks && (!window_for || (running >= window_from && running - window_from < window_for));  // ac1-nx
+    __real_svcSleepThread(sampling ? sample_interval_ns : kPassiveIntervalNs);
 
-    for (size_t tries = 0; sample_stacks && tries < kMaxThreads; ++tries) {
+    for (size_t tries = 0; sampling && tries < kMaxThreads; ++tries) {
       const size_t idx = rr;
       rr = (rr + 1) % kMaxThreads;
       Slot& s = g_slots[idx];

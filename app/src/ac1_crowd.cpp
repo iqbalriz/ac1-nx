@@ -149,8 +149,59 @@ const RowText kRowText[blur::kMenuLanguages] = {
     {"人群規模", "街道上的人數，按原版遊戲的比例設定。人越少，城鎮中的畫格率越高。立即生效；行人只會在看不到時消失。"},
 };
 
+// The second row, under the crowd's: ac1_far_shadows_half (ac1_shadows.cpp).
+struct ShadowText {
+  const char* label;
+  const char* help;
+  const char* every;
+  const char* second;
+};
+const ShadowText kShadowText[blur::kMenuLanguages] = {
+    {"Distant shadows",
+     "How often the shadows more than 24 m away are drawn again. Every 2nd frame: a higher frame rate in the towns; far "
+     "away, the shadow of someone walking is one frame behind. Takes effect at once.",
+     "Every frame", "Every 2nd frame"},
+    {"Ombres lointaines",
+     "À quelle fréquence les ombres à plus de 24 m sont redessinées. Une image sur deux : plus d'images par seconde dans "
+     "les villes ; au loin, l'ombre d'une personne qui marche a une image de retard. Effet immédiat.",
+     "Chaque image", "Une image sur deux"},
+    {"Ferne Schatten",
+     "Wie oft Schatten in mehr als 24 m Entfernung neu gezeichnet werden. Jedes zweite Bild: eine höhere Bildrate in den "
+     "Städten; der Schatten eines gehenden Menschen in der Ferne liegt ein Bild zurück. Wirkt sofort.",
+     "Jedes Bild", "Jedes zweite Bild"},
+    {"Ombre lontane",
+     "Quanto spesso vengono ridisegnate le ombre oltre i 24 m. Un fotogramma su due: più fotogrammi al secondo nelle "
+     "città; in lontananza l'ombra di chi cammina è in ritardo di un fotogramma. Ha effetto subito.",
+     "Ogni fotogramma", "Un fotogramma su due"},
+    {"Sombras lejanas",
+     "Con qué frecuencia se vuelven a dibujar las sombras a más de 24 m. Un fotograma de cada dos: más fotogramas por "
+     "segundo en las ciudades; a lo lejos, la sombra de quien camina va un fotograma por detrás. Tiene efecto de inmediato.",
+     "Cada fotograma", "Uno de cada dos"},
+    {"Dalekie cienie",
+     "Jak często rysowane są na nowo cienie dalsze niż 24 m. Co drugą klatkę: więcej klatek na sekundę w miastach; w "
+     "oddali cień idącej osoby jest opóźniony o jedną klatkę. Działa od razu.",
+     "Co klatkę", "Co drugą klatkę"},
+    {"Дальние тени",
+     "Как часто заново рисуются тени дальше 24 м. Через кадр — выше частота кадров в городах; вдали тень идущего человека "
+     "отстаёт на один кадр. Действует сразу.",
+     "Каждый кадр", "Через кадр"},
+    {"Sombras distantes",
+     "Com que frequência são redesenhadas as sombras a mais de 24 m. Um fotograma em cada dois: mais fotogramas por segundo "
+     "nas cidades; ao longe, a sombra de quem caminha está um fotograma atrasada. Tem efeito imediato.",
+     "Cada fotograma", "Um em cada dois"},
+    {"遠くの影",
+     "24 mより遠くの影を描き直す頻度です。「2フレームごと」にすると、街でのフレームレートが上がります。遠くを歩く人の影は1フレーム遅れます。すぐに反映されます。",
+     "毎フレーム", "2フレームごと"},
+    {"먼 그림자",
+     "24 m보다 먼 그림자를 다시 그리는 빈도입니다. \"2프레임마다\"로 하면 도시에서 프레임 속도가 올라갑니다. 멀리서 걷는 사람의 그림자는 한 프레임 늦습니다. 바로 적용됩니다.",
+     "매 프레임", "2프레임마다"},
+    {"远处阴影", "24 米以外的阴影多久重画一次。每两帧：城镇中的帧率更高；远处行走的人的影子会慢一帧。立即生效。", "每帧", "每两帧"},
+    {"遠處陰影", "24 公尺以外的陰影多久重畫一次。每兩格：城鎮中的畫格率更高；遠處行走的人的影子會慢一格。立即生效。", "每格", "每兩格"},
+};
+
 void AddRows(std::vector<blur::GameMenuDialog::Setting>& settings, int language, const std::string&) {
-  const RowText& text = kRowText[language >= 0 && language < blur::kMenuLanguages ? language : 0];
+  language = language >= 0 && language < blur::kMenuLanguages ? language : 0;
+  const RowText& text = kRowText[language];
   blur::GameMenuDialog::Setting row;
   row.label = text.label;
   row.help = text.help;
@@ -164,7 +215,16 @@ void AddRows(std::vector<blur::GameMenuDialog::Setting>& settings, int language,
   for (auto i = settings.begin(); i != settings.end(); ++i)
     if (i->key == "banjo_renut_dynamic_resolution_docked")
       place = i + 1;
-  settings.insert(place, std::move(row));
+  place = settings.insert(place, std::move(row)) + 1;
+
+  const ShadowText& shadow = kShadowText[language];
+  blur::GameMenuDialog::Setting second;
+  second.label = shadow.label;
+  second.help = shadow.help;
+  second.key = "ac1_far_shadows_half";
+  second.choices = {{shadow.every, "false", "false"}, {shadow.second, "true", "true"}};
+  second.always_in_file = false;
+  settings.insert(place, std::move(second));
 }
 
 }  // namespace

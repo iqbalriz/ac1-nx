@@ -55,7 +55,10 @@ class GameMenuDialog : public rex::ui::ImGuiDialog {
 
   // The F8 bind (the UI thread): opens the menu, or closes it when open.
   void Toggle();
-  bool WantsFrame() const override { return state_ != State::kClosed; }
+  bool WantsFrame() const override {
+    const_cast<GameMenuDialog*>(this)->StepScript();  // asked at every frame of the overlay, the menu open or not
+    return state_ != State::kClosed;
+  }
 
   // One choice of a setting: its text, its value as the key takes it (SetFlagByName) and as the file writes it.
   struct Choice {
@@ -81,6 +84,7 @@ class GameMenuDialog : public rex::ui::ImGuiDialog {
   enum class State { kClosed, kOpening, kOpen, kClosing };
   enum Tab { kSettings, kAchievements, kP1, kP2, kP3, kP4, kTabCount };
 
+  void StepScript();  // ac1-nx (2026-12-25): menu_script's presses (test runs; nothing without it)
   void Open();
   void BeginClose();
   void LoadValues();
