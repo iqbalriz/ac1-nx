@@ -247,3 +247,14 @@
   search's pruning takes all the cheap cuts at once now (minutes instead of an hour): ac1/out/play/prefetch_tune_ac1.py.
 - Ryujinx hands no failed read to the game's exception handler, and rules of the forms array, list, via read through a guess. CMake
   RENUT_PREFETCH_PEEK=OFF builds the same branches without those reads: for training and checks in the emulator only.
+- 2026-12-25, the final generation of this round (30 prefetch rules, 37 silent stores; made in a copy, E:/ac1gen, and brought in by
+  out/final_gen.sh), checked on the PC with the late forms' check built in:
+  - Verify run, 421 s of walking: 405 million calls compared, 1,083 of 1,084 copies reached and on. The 29,041 differences all belong
+    to the functions named above: the random numbers' seed (822281C0, 82226A28, 822287F0, 82804698, 826A1C48, and 821C4058, which has
+    the same formula inlined and scatters particles), the shared ring (8215FF38), the reverb's left-over f1 (828B51E8).
+  - Late forms (RENUT_LATE_FORMS_CHECK=ON): 2,339 million addresses and 711 million lanes and words compared, 0 differences.
+  - Poison walk, 300 s: no fault, 963 copies reached and on.
+  - The sound of round 2's code with every copy and native on, no guard: no comb at 187.5 Hz (out/play/snd_r2.wav, comb.py).
+- The crowd by the frame rate (ac1_crowd_auto, off; ac1_crowd_auto_min, ac1_crowd_auto_fps): every four seconds the crowd's size goes a
+  step down when four of five frames do not fit, up when there is room, between the two sizes. People only leave while nobody looks at
+  them, and some places keep theirs whatever the size (39 at the start of Damascus): after 12 s without one less it goes on.

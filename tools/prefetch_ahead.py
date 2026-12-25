@@ -119,7 +119,12 @@ template <class... O>
 [[gnu::always_inline]] static inline bool rex_pf_object_(u32 p) { return p - 0xA0000000u < 0x5FD00000u && (p & 3u) == 0; }
 // A word read through a guess: 0 where it cannot be read (the exception handler finds the load in the table).
 [[gnu::always_inline]] static inline u32 rex_pf_peek_(const uint8_t* base, u32 ea) {
-#if defined(__SWITCH__) && defined(__aarch64__) && !defined(RENUT_MISS_CENSUS)
+#if defined(REX_PF_PEEK_NONE) && defined(__aarch64__)  // ac1-nx (CMake RENUT_PREFETCH_PEEK=OFF): PGO training in the emulator: every branch, no read
+  (void)base;
+  u32 v;
+  __asm__("mov %w0, #0xA0" : "=r"(v) : "r"(ea));      // 0xA0000000 to the caller: rex_pf_object_ says yes, the prefetch asks for the views' first page
+  return __builtin_bswap32(v);
+#elif defined(__SWITCH__) && defined(__aarch64__) && !defined(RENUT_MISS_CENSUS)
   u32 v;
   __asm__("1:\\tldr %w0, %1\\n\\t.pushsection rex_spec_load, \\"a\\", %%progbits\\n\\t.balign 4\\n\\t.word 1b - .\\n\\t.popsection"
           : "=r"(v)

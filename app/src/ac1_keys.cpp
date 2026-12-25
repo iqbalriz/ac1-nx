@@ -108,8 +108,19 @@ int BlurFrameCapNow() {
 // lsfg_present.cpp at each frame it shows. A port with a limiter of its own takes this and the line that reads it.
 std::atomic<int> g_renut_lsfg_hold_fps{0};
 
+namespace ac1 {
+void CrowdFrame(double ms);  // ac1_crowd.cpp
+}
+
 void renutFrameLimit() {
   using clock = std::chrono::steady_clock;
+  // ac1-nx (2026-12-25, ac1_crowd_auto): the frame's own time, from the release of the last one to here.
+  static clock::time_point released{};
+  if (released != clock::time_point{})
+    ac1::CrowdFrame(std::chrono::duration<double, std::milli>(clock::now() - released).count());
+  struct Leave {
+    ~Leave() { released = clock::now(); }
+  } leave;
   static const int configured = FrameCapSetting();
   const int live = g_frame_cap_live.load(std::memory_order_relaxed);
   int fps = live >= 0 ? live

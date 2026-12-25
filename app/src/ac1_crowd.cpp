@@ -12,6 +12,13 @@
 //   (0x82395FF8). What the game itself exempts from the limit (its "forced" adds) stays exempt.
 // So a change in the menu acts while the game runs, by the game's own rules. 0x82521EB8 is reached by its vtable alone
 // (0x820B830C), so its entry in the function table is enough: no code generation. It runs a few hundred times a second.
+//
+// The crowd by the frame rate (ac1_crowd_auto, off by default): the percentage goes between ac1_crowd_auto_min and
+// ac1_crowd_size, so that four of five frames take no longer than ac1_crowd_auto_fps allows. Every 4 s of frames it takes the
+// frame's own time (from the limiter's last release to the next arrival at it, waits for the renderer included), and moves:
+// down when that is too long and the people are not above their number any more (people leave only while out of sight: an
+// earlier step down may still be on its way), up when there is room and the people have reached their number (they come over
+// about a thousand frames).
 #include "game_menu.h"
 #include "game_menu_text.h"
 
@@ -28,12 +35,21 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <vector>
 
 REXCVAR_DEFINE_INT32(ac1_crowd_size, 100, "Assassin's Creed",
                      "NOT exact unless 100: the people the game keeps in the streets, in percent of its own number (its "
                      "regions' densities and its limit for the whole crowd, 120 people). Fewer: less CPU and GPU work in "
                      "the towns. At once")
     .range(10, 100);
+REXCVAR_DEFINE_BOOL(ac1_crowd_auto, false, "Assassin's Creed",
+                    "NOT exact: the crowd follows the frame rate: between ac1_crowd_auto_min and ac1_crowd_size, as many "
+                    "people as leave ac1_crowd_auto_fps frames a second. At once");
+REXCVAR_DEFINE_INT32(ac1_crowd_auto_min, 25, "Assassin's Creed",
+                     "ac1_crowd_auto: the smallest crowd, in percent of the game's own")
+    .range(10, 100);
+REXCVAR_DEFINE_INT32(ac1_crowd_auto_fps, 30, "Assassin's Creed", "ac1_crowd_auto: the frames a second it keeps")
+    .range(20, 60);
 REXCVAR_DEFINE_BOOL(ac1_crowd_log, false, "Assassin's Creed",
                     "Diagnostic: every 10 s the crowd's regions, people, targets and limit");
 
@@ -96,6 +112,15 @@ void Note(uint32_t percent, uint32_t region, uint32_t now, uint32_t target, uint
   last = t;
 }
 
+// ac1_crowd_auto's percentage (0: not on yet), and what the regions said since its last step: their people and targets.
+std::atomic<float> g_auto_percent{0.0f};
+std::map<uint32_t, std::pair<uint32_t, uint32_t>> g_auto_regions;  // under g_mutex
+
+uint32_t Percent() {
+  const float now = g_auto_percent.load(std::memory_order_relaxed);
+  return now > 0.0f ? uint32_t(now + 0.5f) : uint32_t(REXCVAR_GET(ac1_crowd_size));
+}
+
 std::atomic<bool> g_crowded{false};  // a herder has had 12 people: a town, not the few of a small scene
 
 REX_FUNC(Ac1CrowdDensity) {
@@ -104,9 +129,11 @@ REX_FUNC(Ac1CrowdDensity) {
   sub_82521EB8(ctx, base);
   if (!g_crowded.load(std::memory_order_relaxed) && Load(base, herder + 0x1C) >> 18 >= 12)
     g_crowded.store(true, std::memory_order_relaxed);
-  const uint32_t percent = uint32_t(REXCVAR_GET(ac1_crowd_size));
+  const uint32_t percent = Percent();
   {
     std::lock_guard lock(g_mutex);
+    if (g_auto_percent.load(std::memory_order_relaxed) > 0.0f)
+      g_auto_regions[region] = {Load(base, region + 0x20), Load(base, region + 0x24)};
     const uint32_t limit = ScaleLimit(base, percent);
     if (REXCVAR_GET(ac1_crowd_log))
       Note(percent, region, Load(base, region + 0x20), Load(base, region + 0x24), herder, Load(base, herder + 0x1C) >> 18,
@@ -245,6 +272,72 @@ namespace ac1 {
 void AddMenuRows() { blur::SetGameMenuRows(AddRows); }
 
 bool Crowded() { return g_crowded.load(std::memory_order_relaxed); }
+
+// Once a frame, on the game's thread (ac1_keys.cpp's limiter): the frame's own time.
+void CrowdFrame(double ms) {
+  static std::vector<float> times;
+  static double window = 0;
+  static uint32_t steps = 0;
+  const auto again = [] {
+    times.clear();
+    window = 0;
+  };
+  if (!REXCVAR_GET(ac1_crowd_auto)) {
+    if (g_auto_percent.load(std::memory_order_relaxed) > 0.0f) {
+      g_auto_percent.store(0.0f, std::memory_order_relaxed);
+      again();
+    }
+    return;
+  }
+  const float most = float(REXCVAR_GET(ac1_crowd_size));
+  const float least = std::min(float(REXCVAR_GET(ac1_crowd_auto_min)), most);
+  float percent = g_auto_percent.load(std::memory_order_relaxed);
+  if (percent <= 0.0f)
+    percent = least + (most - least) / 3.0f;  // 50 of 25 to 100: the first town fills up from there
+  percent = std::clamp(percent, least, most);
+  g_auto_percent.store(percent, std::memory_order_relaxed);
+  if (ms > 250.0) {  // a load or a hitch: nothing the crowd has done
+    again();
+    return;
+  }
+  times.push_back(float(ms));
+  window += ms;
+  if (window < 4000.0)
+    return;
+  const size_t at = times.size() * 4 / 5;
+  std::nth_element(times.begin(), times.begin() + at, times.end());
+  const float slow = times[at];
+  uint32_t people = 0, target = 0;
+  {
+    std::lock_guard lock(g_mutex);
+    for (const auto& [region, value] : g_auto_regions) {
+      people += value.first;
+      target += value.second;
+    }
+    g_auto_regions.clear();
+  }
+  again();
+  if (!target)
+    return;  // no crowd here
+  const float goal = 1000.0f / float(REXCVAR_GET(ac1_crowd_auto_fps)), over = slow - (goal - 1.0f);  // 1 ms in reserve
+  const uint32_t slack = 1 + target / 20;
+  // People leave only while nobody looks, so a step down waits until they are as few as the last one asked for; but not for
+  // those who stay (at the start of Damascus 39 are there whatever the target says): after 12 s without one less it goes on.
+  static uint32_t before = 0, waited = 0;
+  waited = people <= target + slack || people < before ? 0 : waited + 1;
+  before = people;
+  float step = 0.0f;
+  if (over > 0.0f && (people <= target + slack || waited >= 3)) {
+    step = -std::clamp(over * 2.0f, 1.0f, 10.0f);
+    waited = 0;
+  } else if (over < -1.5f && people + slack >= target)
+    step = std::clamp(-1.5f - over, 0.5f, 3.0f);
+  const float next = std::clamp(percent + step, least, most);
+  g_auto_percent.store(next, std::memory_order_relaxed);
+  if (steps++ % 8 == 0 || REXCVAR_GET(ac1_crowd_log))
+    REXLOG_INFO("[ac1] crowd by the frame rate: {:.0f} -> {:.0f} % (four of five frames within {:.1f} ms, {:.1f} allowed; {} "
+                "people of {})", percent, next, slow, goal, people, target);
+}
 
 void RegisterCrowd() {
   auto* memory = REX_KERNEL_MEMORY();

@@ -1,0 +1,33 @@
+# Prefetch rules (tools/prefetch_ahead.py), found by tools/prefetch_tune.py on a trace of this game.
+8218E324 array 4 12 64 116 160 224 240    # : without it +0.51 % of the cycles
+828B9FAC lines 56 260 300 172 204    # : without it +0.48 % of the cycles
+821D815C array -12 0 16 416 357 305f 80f 164f 248f    # : without it +0.47 % of the cycles
+821370BC array 12 6f 52f    # : without it +0.24 % of the cycles
+827D7B18 array -8 0 16 160    # : without it +0.22 % of the cycles
+8222D3BC lines 288 324    # : without it +0.17 % of the cycles
+8221C748 lines 0 2084 260 1316 72 2036 540 2800    # : without it +0.16 % of the cycles
+8295DB00 lines 0 16 320    # : without it +0.15 % of the cycles
+8226DEEC array -8 0    # : without it +0.13 % of the cycles
+82802398 ahead 68    # : without it +0.13 % of the cycles
+822FF5FC ahead 328    # : without it +0.12 % of the cycles
+82136F80 array 12 146 72 104    # : without it +0.11 % of the cycles
+829537A4 lines 340 396    # : without it +0.11 % of the cycles
+8295DA80 ahead 192    # : without it +0.10 % of the cycles
+821B3E34 ahead 64f    # : without it +0.09 % of the cycles
+821389BC lines 64 96    # : without it +0.08 % of the cycles
+8282EBA0 lines 176 32    # : without it +0.07 % of the cycles
+8222E6E8 array 140 42    # : without it +0.06 % of the cycles
+828BAB18 lines 96    # : without it +0.05 % of the cycles
+827E1F2C lines 8 276 140 408    # : without it +0.04 % of the cycles
+8218E32C ahead 384f    # : without it +0.03 % of the cycles
+821387AC ahead -64    # : without it +0.03 % of the cycles
+8238D964 lines 72    # : without it +0.03 % of the cycles
+8283CA08 ahead 128    # : without it +0.02 % of the cycles
+822FFA70 lines 216    # : without it +0.02 % of the cycles
+8283CA38 ahead 128    # : without it +0.02 % of the cycles
+8222DD6C ahead 132    # : without it +0.02 % of the cycles
+821373FC ahead 64f    # : without it +0.02 % of the cycles
+8283C9EC ahead 384f    # : without it +0.01 % of the cycles
+8213803C lines 16 32    # : without it +0.01 % of the cycles
+8222DD6C ahead 216f    # : without it +0.01 % of the cycles
+82137514 ahead 64    # : without it +0.00 % of the cycles

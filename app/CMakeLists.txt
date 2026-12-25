@@ -358,6 +358,13 @@ option(RENUT_PREFETCH_FAR "The prefetch rules' far offsets (pldl2keep); OFF: lef
 if(NOT RENUT_PREFETCH_FAR)
     add_compile_definitions(RENUT_PREFETCH_NO_FAR)
 endif()
+#   - RENUT_PREFETCH_PEEK (ac1-nx, 2026-12-25): the rules' reads through a guess. OFF: every branch of a rule and no such read, for a
+#     PGO training build or a check in Ryujinx, which hands no failed read to the exception handler (renut_prefetch_selftest = false
+#     in its toml). The branches are the console build's, so the profile fits it. Not for play: array, list, via and paths fetch nothing.
+option(RENUT_PREFETCH_PEEK "The prefetch rules' reads through a guess (OFF: training and checks in the emulator only)" ON)
+if(NOT RENUT_PREFETCH_PEEK)
+    add_compile_definitions(REX_PF_PEEK_NONE)
+endif()
 #   - RENUT_RUNAHEAD (the redesign table's T14, 2026-12-17; ON at the user's word, 2026-12-18: "I want t14 on by default"; an existing
 #     build folder keeps its cached value: cmake -DRENUT_RUNAHEAD=ON <folder>): a game's `run` prefetch rules post where
 #     their loop is into a ring, and a helper thread on core 3 asks for the entries ahead of it (rex/runahead.h, sdk/src/core/runahead.cpp;

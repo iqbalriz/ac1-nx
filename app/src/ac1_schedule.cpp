@@ -4,7 +4,7 @@
 //   town                 the seconds count from the first picture of a town (12 people of its crowd, and the camera away
 //                        from the world's middle, where the game's loading room is), not from the first frame
 //   57:                  the frame times up to here
-//   57:key=value         and a setting changed
+//   57:key=value         and a setting changed (frame_cap=30: as the game menu's row does it)
 //   137:sample=25        the SDK's function sampler for so many seconds (Switch, with switch_profile_stacks = true and
 //                        switch_profile_stacks_for_s above 0, or it runs all the time)
 //   163:stacks=15        the game threads' call chains for so many seconds (ac1_stacks.cpp)
@@ -27,6 +27,7 @@
 #endif
 
 REXCVAR_DECLARE(bool, banjo_show_fps);  // profiler/profiler.cpp
+void BlurSetFrameCapLive(int fps);       // ac1_keys.cpp
 REXCVAR_DEFINE_STRING(ac1_set_at, "", "Assassin's Creed",
                       "Diagnostic: 'seconds:key=value;seconds:key=value', settings changed at so many seconds after the "
                       "start ('town;' first: after a town is on the screen); the log has the frame times between two "
@@ -133,6 +134,11 @@ void ScheduleFrame(const float (&eye)[3]) {
       else
         RexSwitchPerfSampleFor(unsigned(value));
 #endif
+      continue;
+    }
+    if (c.key == "frame_cap") {  // the setting itself is read at start; this is what the game menu does
+      REXLOG_INFO("[ac1] schedule, {:.0f} s: at most {} frames a second", t, value);
+      BlurSetFrameCapLive(value);
       continue;
     }
     REXLOG_INFO("[ac1] schedule, {:.0f} s: {} = {}{}", t, c.key, c.value,
