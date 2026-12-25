@@ -86,6 +86,15 @@ REXCVAR_DEFINE_INT32(audio_dump_xma_mb, 32, "Audio",
                      "Diagnostic: maximum MB of accumulated XMA audio not yet written");
 REXCVAR_DEFINE_INT32(audio_dump_xma_min_s, 2, "Audio",
                      "Diagnostic: minimum seconds of an XMA sound that are saved when it ends");
+// ac1-nx (2026-12-25): the codec's own decode function, called without FFmpeg's packet and frame calls around it. Those allocate for
+// every frame what is thrown away right after: a reference to the packet, the frame's buffer reference, its decode data and the
+// SKIP_SAMPLES side data. In Assassin's Creed's town (console, run2) malloc, free and their lock were 23 % of the XMA Decoder thread.
+REXCVAR_DEFINE_BOOL(audio_xma_direct_decode, true, "Audio",
+                    "XMA: a frame is decoded straight into the caller's samples, without FFmpeg's packet and frame calls, "
+                    "which allocate memory for each one. Exact: the same decoder with the same input and state "
+                    "(banjo_xma_frame_cache_chain_verify compares: its second codec goes the old way). false: through "
+                    "avcodec_send_packet and avcodec_receive_frame, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // banjo-nx (2026-10-27, #4): the decoded-frame cache (XmaContext::DecodeFrame).
 // blur-nx (2026-11-13, M-02 and M-09 of docs/cpu-moonshots-50-1113.md): v2, keyed by (format, previous packet, packet).
 REXCVAR_DEFINE_BOOL(banjo_xma_frame_cache, true, "Banjo/Audio",
@@ -1181,12 +1190,33 @@ void XmaContext::CacheKeepPrev(const uint8_t* data, uint32_t size, uint64_t hash
   cache_prev_ = CachePrev::kKnown;
 }
 
+// audio_xma_direct_decode: one packet through the codec's decode function (xmaframes_decode_packet) into 'planes'. False as
+// DecodePacket: an error (logged), or no frame came out.
+static bool DecodeInto(uint32_t id, AVCodecContext* context, AVPacket* packet,
+                       float (&planes)[2][XmaContext::kSamplesPerFrame]) {
+  AVFrame frame{};  // (nothing in it is allocated, so FFmpeg's av_frame_unref in the decoder has nothing to free)
+  frame.extended_data = frame.data;
+  frame.data[0] = reinterpret_cast<uint8_t*>(planes[0]);
+  frame.data[1] = reinterpret_cast<uint8_t*>(planes[1]);
+  frame.nb_samples = XmaContext::kSamplesPerFrame;
+  int got = 0;
+  const int ret = context->codec->decode(context, &frame, &got, packet);
+  if (ret < 0) {
+    char errbuf[AV_ERROR_MAX_STRING_SIZE];
+    av_strerror(ret, errbuf, sizeof(errbuf));
+    REXAPU_ERROR("XmaContext {}: Error during decoding: {} ({})", id, errbuf, ret);
+    return false;
+  }
+  return got != 0;
+}
+
 // The frame in av_packet_ (PreparePacket) decoded into raw_frame_, from the cache when it can answer. 'prepared' is
 // PrepareDecoder's result (1: the codec was opened again, fresh).
 bool XmaContext::DecodeFrame(int prepared, int sample_rate, bool stereo) {
   static const bool on = REXCVAR_GET(banjo_xma_frame_cache);
   static const bool verify = REXCVAR_GET(banjo_xma_frame_cache_verify);
   static const bool chain_verify = on && REXCVAR_GET(banjo_xma_frame_cache_chain_verify);
+  static const bool direct = REXCVAR_GET(audio_xma_direct_decode);
   if (prepared == 1) {
     // A fresh codec: this frame's samples depend on the format and its own packet; a frame it was not given no
     // longer matters.
@@ -1197,6 +1227,13 @@ bool XmaContext::DecodeFrame(int prepared, int sample_rate, bool stereo) {
     if (!OpenCodec()) {
       codec_open_failed_ = true;  // (ProcessFrame: error_status 4, as PrepareDecoder's failure was)
       return false;
+    }
+    if (direct) {
+      alignas(16) float planes[2][kSamplesPerFrame];
+      if (!DecodeInto(id(), av_context_, av_packet_, planes)) return false;
+      const uint8_t* samples[2] = {reinterpret_cast<const uint8_t*>(planes[0]), reinterpret_cast<const uint8_t*>(planes[1])};
+      ConvertFrame(samples, stereo, raw_frame_.data());
+      return true;
     }
     if (!DecodePacket(av_context_, av_packet_, av_frame_)) return false;
     ConvertFrame(reinterpret_cast<const uint8_t**>(&av_frame_->data), stereo, raw_frame_.data());
@@ -1286,8 +1323,14 @@ bool XmaContext::DecodeFrame(int prepared, int sample_rate, bool stereo) {
     // depends on it alone, above): the context's copy of its packet, output discarded.
     av_packet_->data = cache_prev_packet_.data();
     av_packet_->size = int(cache_prev_size_);
-    const bool ok = OpenCodec() && DecodePacket(av_context_, av_packet_, av_frame_);
-    av_frame_unref(av_frame_);  // pgr3-nx (2026-12-02): its output is discarded (DecodePacket)
+    bool ok = OpenCodec();
+    if (ok && direct) {
+      alignas(16) float planes[2][kSamplesPerFrame];
+      ok = DecodeInto(id(), av_context_, av_packet_, planes);
+    } else if (ok) {
+      ok = DecodePacket(av_context_, av_packet_, av_frame_);
+      av_frame_unref(av_frame_);  // pgr3-nx (2026-12-02): its output is discarded (DecodePacket)
+    }
     av_packet_->data = data;
     av_packet_->size = size;
     cache_behind_ = false;

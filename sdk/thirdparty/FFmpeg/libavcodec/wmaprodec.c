@@ -2134,9 +2134,14 @@ static int xmaframes_decode_packet(AVCodecContext *avctx, void *data,
 
     save_bits(s, gb, xma_frame_len, 0);
 
+    /* ac1-nx (2026-12-25, audio_xma_direct_decode): XmaContext calls this function itself, with a frame whose planes are its own and
+       hold frame->nb_samples samples each; FFmpeg's calls bring an empty frame. */
+    if (frame->data[0] && frame->nb_samples < s->samples_per_frame)
+        return AVERROR(EINVAL);
+
     /** get output buffer */
     frame->nb_samples = s->samples_per_frame;
-    if ((ret = ff_get_buffer(avctx, frame, 0)) < 0) {
+    if (!frame->data[0] && (ret = ff_get_buffer(avctx, frame, 0)) < 0) {
         s->packet_loss = 1;
         return 0;
     }

@@ -63,6 +63,33 @@ class QueryObject(unittest.TestCase):
             self.run_tool(gen, '--restore')
             self.assertEqual(now(), files)
 
+    def test_kept_registers_as_locals(self):
+        # renut_config.toml's non_volatile_as_local: r14 to r31 are the function's own locals, in the function and in its copies.
+        def body(result):
+            return ('\tPPCRegister r28{};\n\tPPCRegister r29{};\n' + look('ctx.', 'r28', '\t// mr r28,r3\n')
+                    .replace('ctx.r28', 'r28').replace('ctx.r3.', result + 'r3.') + '\tafter;\n}\n')
+        with tempfile.TemporaryDirectory() as gen:
+            os.mkdir(os.path.join(gen, 'hot'))
+            files = {'renut_recomp.1.cpp': '#include "x"\nDEFINE_REX_FUNC(sub_82136E80) {\n' + body('ctx.'),
+                     'renut_recomp.2.cpp': '#include "y"\nDEFINE_REX_FUNC(sub_8282F678) {\n' + look('ctx.', 'r30') + '}\n',
+                     'hot/n_82136E80.h': '#pragma once\nnamespace n {\nstatic void f_sub_82136E80(PPCContext& ctx, S& s) {\n' + body('l_') + '}\n'}
+            for f, t in files.items():
+                with open(os.path.join(gen, f), 'w', encoding='utf-8', newline='') as o:
+                    o.write(t)
+            r = self.run_tool(gen)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn('sub_82136E80: 1 function, 1 copies', r.stdout)
+            for f, result in (('renut_recomp.1.cpp', 'ctx.'), ('hot/n_82136E80.h', 'l_')):
+                with open(os.path.join(gen, f), encoding='utf-8', newline='') as o:
+                    self.assertIn(f'\tr28.u64 = {result}r3.u64;\n\tac1_note_query_object(r29.u32, r28.u32);\n\tafter;', o.read())
+            self.run_tool(gen, '--restore')
+            for f, t in files.items():
+                with open(os.path.join(gen, f), encoding='utf-8', newline='') as o:
+                    self.assertEqual(o.read(), t)
+            with open(os.path.join(gen, 'renut_recomp.1.cpp'), 'w', encoding='utf-8', newline='') as o:  # the object is no local
+                o.write(files['renut_recomp.1.cpp'].replace('\tPPCRegister r29{};\n', ''))
+            self.assertNotEqual(self.run_tool(gen).returncode, 0)
+
     def test_no_lookup_stops(self):
         with tempfile.TemporaryDirectory() as gen:
             with open(os.path.join(gen, 'renut_recomp.1.cpp'), 'w') as o:

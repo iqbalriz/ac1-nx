@@ -214,3 +214,36 @@
   counts up). The tool writes it into every copy now and stops the build when one has not exactly one lookup. Its lines are
   taken out before the copies are made (`--restore`): on a tree processed before, the declaration was lost (the measuring
   build stopped at that) and the two functions were refused as copies. tools/tests/ac1_query_object_test.py.
+- 2026-12-25, the second round's generation with that fix, the town's lists and the register setting (renut_config.toml:
+  non_volatile_as_local, elide_lr_stores, non_argument_as_local with its keep list): 1,084 copies take in 8,153 functions (888 and
+  2,759 before), and calls of a register helper from a copy went from 1,006 places to 1. What is still refused by name are hooks of
+  the port; the rest is the size limit of a copy ("its call tree is over N lines", 1,677).
+- With saved registers as a function's own locals, tools/ac1_query_object.py did not find its lookup (`r28`, not `ctx.r28` or
+  `l_r28`) and stopped the generation at step 80 of 118. It knows the three forms now and wants both registers in the same one
+  (tests extended). A generation that stops at a step can be finished from there: ac1/out/resume_gen.sh STEP gives the tree the
+  corrected tools' digest first, else post_codegen.py takes the tree for another version's work and puts the plain header back.
+- The console's logs say that the guest's memory window, the program's code (68.9 MB) and its data lie on 2 MB blocks
+  ("[window blocks]", "[code blocks]"): nothing to gain from larger pages.
+- Shadow casters, two more ideas closed on the captured frame: casters that others hide from the sun (12 % at best with occluders of
+  0.6 of their size; not exact with boxes), and casters beyond a map's range (the shader measures max(|x|,|y|) in light space, and the
+  game leaves out exactly those already).
+- 2026-12-25, the second round's code on the PC, checked against the one before (out/play/ab.py: both programs at the same spot of the
+  town, 54 people, one held still while the other is measured, three turns each): 41.2 -> 54.9 frames a second, 135.1 -> 93.8 ms of
+  processor time a frame (-31 %).
+  - Verify run (every call of a copy compared with the original, 421 s of walking): 478,056,363 calls compared, 1,083 of 1,084 copies
+    reached. **This port's own natives have to be off for it** (ac1_hand_xmemcpy, ac1_hand_reverb, ac1_hand_resample,
+    ac1_hand_visible, banjo_hand_constants = false): they are `inexact` (they leave dead stack words and registers as they were), so
+    every copy that contains one differs and is switched off. What is left, none of it the copies' doing: the random numbers' seed at
+    [6FFF0004], which all threads draw from (82804698, 822281C0, 82226A28, 822287F0, 821C4058, 826A1C48: another thread takes a
+    number between the two runs); the command ring that every device shares here (8215FF38); and f1 after the reverb (828B51E8), which
+    nobody reads: a denormal there became -0, because the compiler moved the conversion to double behind the switch of the flush
+    mode (seen in the machine code; the switch is no barrier for the compiler, on the PC as on the console: only numbers under
+    1.2e-38 can feel it, and no memory differed in any copy).
+  - Poison run (what a copy calls dead after its return gets garbage, 421 s of walking): no fault, 49 frames a second.
+  - The sound decoder's direct way (audio_xma_direct_decode: into its own planes, nothing allocated a frame): 53,760 frames compared
+    with a second decoder on the old way, 0 differ.
+- Prefetch rules (app/src/cpu/hot/prefetch_ahead.txt) and stores that find their value in place (silent_stores.txt, 37) from
+  recordings of the town's threads: 32 rules take 4.3 % of the modelled cycles away, 4.1 % on a recording the search never saw. The
+  search's pruning takes all the cheap cuts at once now (minutes instead of an hour): ac1/out/play/prefetch_tune_ac1.py.
+- Ryujinx hands no failed read to the game's exception handler, and rules of the forms array, list, via read through a guess. CMake
+  RENUT_PREFETCH_PEEK=OFF builds the same branches without those reads: for training and checks in the emulator only.

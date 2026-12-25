@@ -6,6 +6,7 @@
 # calls in sites with many targets, 0.0 % to targets outside the generated tree, 5.8 % in sites below
 # 0.02 % of all calls.
 # <function> <site> <target> [<target2> [<target3>]]   # calls in the census, share the guards catch
+# Refilled by tools/indirect_promotions.py --merge from indirect_town.txt: the old promotions kept, the census's targets chained after a site's own (three at most).
 82130A10 0 82131058 82130F78 82864C68   # 524251, 100.00 %
 82130F78 0 82130FE8   # 66741, 100.00 %
 82131058 0 82130FE8   # 438482, 100.00 %
@@ -22,11 +23,13 @@
 82131BB8 6 82263BF0   # 25431, 100.00 %
 82131FD0 0 82959F58 82132578   # 30087, 100.00 %
 821326B8 1000 823878E0   # 2589933, 100.00 %
+82136318 0 823878E0   # census indirect_town.txt
 82136318 1 823878E0   # 21218, 100.00 %
 82136E80 0 8282D4E0   # 451824, 100.00 %
-82136E80 1 82137350   # 877084, 82.04 %
+82136E80 1 82137350 827E3450   # 877084, 82.04 %
 82137350 0 82137DC8   # 647815, 100.00 %
 821382B0 0 823878E0   # 52989, 100.00 %
+8213ACF8 0 821D7FD8   # census indirect_town.txt
 8213AFB8 0 828B2988 82672338   # 470358, 100.00 %
 8213AFB8 2 828B29A8 828BAAB8 8213B080   # 470106, 100.00 %
 8213B080 0 8213B150   # 41788, 100.00 %
@@ -44,8 +47,10 @@
 82142150 0 828FB4B0 82866048   # 1992793, 100.00 %
 82142408 0 82142470   # 748007, 100.00 %
 82142470 0 821424A8   # 747958, 100.00 %
+821424A8 1000 828FBD30 82866040   # census indirect_town.txt
 821444B0 0 82130FE8 82864B58   # 742557, 100.00 %
 82144B30 0 82866610   # 1341369, 100.00 %
+82144EC0 0 822D84A0   # census indirect_town.txt
 82172030 0 82176278 82176290   # 318834, 100.00 %
 821740F0 0 821326B8   # 19030, 100.00 %
 821740F0 1 8289D268   # 19030, 100.00 %
@@ -60,20 +65,40 @@
 82177F18 0 822028F8   # 52003, 100.00 %
 8217C2D0 0 821326B8   # 19030, 100.00 %
 8217C2D0 2 82131308   # 19030, 100.00 %
+821874C0 0 82219260   # census indirect_town.txt
 821875D0 0 82263BE8   # 51161, 100.00 %
+821875D0 1 82216F00 823878E0 82219D98   # census indirect_town.txt
+821883A8 0 8218D120   # census indirect_town.txt
+82188EA8 0 82216B18 82240C40   # census indirect_town.txt
+82188F08 0 82449F08 82439E68   # census indirect_town.txt
+8218D110 1000 8218CEE8   # census indirect_town.txt
+8218D818 0 821875D0   # census indirect_town.txt
+8218E1B8 0 822FF528 8233BC30 82368DE0   # census indirect_town.txt
 8219E820 0 821875D0   # 34836, 100.00 %
 821A2B70 0 821326B8   # 19030, 100.00 %
 821A2B70 1 82131308   # 19030, 100.00 %
 821A7A30 0 821326B8   # 19757, 100.00 %
 821A7A30 1 82131308   # 19757, 100.00 %
+821AC998 0 829FED90   # census indirect_town.txt
+821AC998 1 82A02000   # census indirect_town.txt
+821ACAE0 0 829FED90   # census indirect_town.txt
+821B4338 0 8226DA30   # census indirect_town.txt
+821B4708 1000 82220680   # census indirect_town.txt
+821B4718 1000 8221C6B8   # census indirect_town.txt
+821B4728 1000 82322F38   # census indirect_town.txt
 821BEC88 0 82266AC8   # 96943, 100.00 %
 821BED50 0 82341568 82429C50 823DE068   # 70702, 99.67 %
 821BEF10 0 823878E0 82428728   # 70702, 99.71 %
 821C0018 0 82705A78 822640F8   # 35106, 100.00 %
+821C8EC0 0 82704990   # census indirect_town.txt
+821C8EC0 1 8226B4D0   # census indirect_town.txt
+821C9080 0 8226A888   # census indirect_town.txt
+821C90E0 0 82240C40   # census indirect_town.txt
 821CD9A0 1 82676C90   # 54581, 100.00 %
 821D5558 1 8228E2B0   # 159432, 100.00 %
 821D5558 2 8228CBA8 82377570   # 596635, 100.00 %
 821D5558 3 8228DAD0   # 24082, 100.00 %
+821D81E0 1 82711738 827116F0   # census indirect_town.txt
 821FFC70 0 82434698   # 19752, 100.00 %
 822051D0 0 822061C0   # 35641, 100.00 %
 82205800 0 822061C0   # 79251, 100.00 %
@@ -90,15 +115,54 @@
 822065F0 0 82178BF8   # 270959, 100.00 %
 822076C8 0 82178B98   # 33772, 88.45 %
 82207A58 0 822F0C00 82178BF8   # 1282833, 100.00 %
+8220E670 0 821875D0   # census indirect_town.txt
+8220E880 0 821875D0   # census indirect_town.txt
+82214D00 1 82606F30 823F08A0 823878E0   # census indirect_town.txt
+82214D00 3 82606FE0 823878E0   # census indirect_town.txt
+8221AFA0 0 824FDE20   # census indirect_town.txt
+8221C450 0 824FDE20   # census indirect_town.txt
+8221C450 1 82670978 823826C8   # census indirect_town.txt
+8221C568 1000 8276AAC8   # census indirect_town.txt
+8221C580 0 824FDE20   # census indirect_town.txt
+8221C580 1 824A8280 824E1608 827198B0   # census indirect_town.txt
+8221C580 2 8221C568   # census indirect_town.txt
+8221C6B8 0 823878E0   # census indirect_town.txt
+8221C6B8 1 8221C718   # census indirect_town.txt
+8221C718 0 824FDE20   # census indirect_town.txt
+8221C718 1 8276AC70   # census indirect_town.txt
+8221CF08 0 8254A738   # census indirect_town.txt
+8221D6B8 1000 82449E90 824FDE18   # census indirect_town.txt
+82223A18 0 82210B08   # census indirect_town.txt
+8222B460 0 8238AE88   # census indirect_town.txt
+8222D400 6 823881E0   # census indirect_town.txt
+8222D400 7 82237280   # census indirect_town.txt
+8222D400 8 82237290   # census indirect_town.txt
+8222D400 9 82237150   # census indirect_town.txt
+8222D400 10 82237280   # census indirect_town.txt
+8222D7F8 0 82387C58   # census indirect_town.txt
 8222D900 1 82388370   # 66970, 100.00 %
 8222DA88 0 82388730   # 63770, 100.00 %
 8222DB70 0 82388A98   # 63770, 100.00 %
+8222E528 0 82388D28   # census indirect_town.txt
+82237BD8 1000 82237C08   # census indirect_town.txt
+82237C08 5 823881E0   # census indirect_town.txt
+82237C08 6 82237138   # census indirect_town.txt
 82238050 0 82388370   # 64210, 100.00 %
+822384D0 0 82388730   # census indirect_town.txt
 822387F0 1000 82388A98   # 64043, 100.00 %
+82238D30 0 823865D0   # census indirect_town.txt
 822400E8 0 8226B140   # 22289, 99.26 %
 822400E8 1 8226B988   # 22289, 99.26 %
 82240358 0 8226B140   # 36264, 99.58 %
 82240358 1 8226B988   # 36264, 99.58 %
+82240628 1 8226B140   # census indirect_town.txt
+82240628 2 8226B988   # census indirect_town.txt
+82243838 0 82242A50   # census indirect_town.txt
+82243838 1 82242A50   # census indirect_town.txt
+82251B50 0 826A4670 822F9A20 823D7098   # census indirect_town.txt
+82251B50 1 82A02BE0 82A05AD0 829FD918   # census indirect_town.txt
+82260310 0 826AF678   # census indirect_town.txt
+82260DD8 0 825542B0   # census indirect_town.txt
 82261148 0 823D7098   # 75142, 100.00 %
 82264298 0 82704990   # 41373, 100.00 %
 82266AA0 1000 821C1118   # 91435, 85.76 %
@@ -107,12 +171,33 @@
 82268B00 0 823878E0 8233E948   # 96980, 100.00 %
 82268B00 2 82345200 821C1118   # 55800, 100.00 %
 82268B00 3 82345200 821C1118   # 55800, 100.00 %
+82269E48 0 82269070   # census indirect_town.txt
+82269E48 1 821C3800   # census indirect_town.txt
+8226BF08 0 8226F778   # census indirect_town.txt
+8226CAB0 0 8226CBC8   # census indirect_town.txt
+8226CE60 1 823878E0   # census indirect_town.txt
+8226DA30 0 82216FD8   # census indirect_town.txt
+8226DA30 1 82A02BE0   # census indirect_town.txt
+8226DDA8 0 82A0A540 82A2EA20   # census indirect_town.txt
+8226E820 0 82216B08   # census indirect_town.txt
+8226E820 1 82240C30   # census indirect_town.txt
+8226E820 2 82263BE8   # census indirect_town.txt
+8226F778 0 82240C30 82216B08   # census indirect_town.txt
 82270978 1 823878E0 8231E6E8   # 37135, 100.00 %
 82270AB8 0 822DF9C8   # 131096, 78.22 %
 8228E2B0 0 82263BE8 824018E0   # 596576, 100.00 %
+82292A00 0 82219D80   # census indirect_town.txt
+82292D40 0 822169D0   # census indirect_town.txt
+822B1EC8 0 82216B18 82240C40   # census indirect_town.txt
 822F17A8 0 822F1410 82205B60   # 270480, 100.00 %
 822F17A8 1 82205868 822F17A8   # 119330, 100.00 %
+822FAFE0 1000 82A07D70   # census indirect_town.txt
 8231EC50 0 823878E0   # 30059, 75.55 %
+82322F38 1 8238D778   # census indirect_town.txt
+82322F38 4 8238E2A0   # census indirect_town.txt
+82323208 0 8238D700   # census indirect_town.txt
+82323208 1 8238E3A8   # census indirect_town.txt
+823232F8 0 8238E3E0   # census indirect_town.txt
 8233E948 0 8233E5B0 82507DB0   # 21548, 100.00 %
 82340C40 0 82704990   # 78385, 100.00 %
 82340C40 1 82266AA0   # 78385, 100.00 %
@@ -125,31 +210,238 @@
 82345B00 7 82263BE8   # 29393, 100.00 %
 8234E940 0 8235A0D0 82345A20   # 58786, 100.00 %
 8234E9C0 0 82263BE8 82345B00   # 58786, 100.00 %
-82358BE0 2 82828EF8   # 1196614, 73.54 %
+82358BE0 0 82828EF8 82851D98 82828E20   # census indirect_town.txt
+82358BE0 1 82828EF8 82851D98 82828E20   # census indirect_town.txt
+82358BE0 2 82828EF8 82828E20   # 1196614, 73.54 %
 8236AC58 0 82828EF8 82828E20   # 34948, 100.00 %
 8236AC58 1 82828EF8 82828E20   # 34948, 100.00 %
 8236AC58 2 82828EF8 82828E20   # 34948, 100.00 %
 8236BF90 0 822028F8   # 42959, 100.00 %
+823820A8 0 823878E0 82498630   # census indirect_town.txt
+823826C8 0 823878E0   # census indirect_town.txt
+82382E90 0 824FDE20   # census indirect_town.txt
+82382F20 0 824FDE20   # census indirect_town.txt
+82382F20 1 8239B9C8   # census indirect_town.txt
+82382F80 0 824FDE20   # census indirect_town.txt
+82382F80 1 82524D88 82382E90   # census indirect_town.txt
+82382F80 3 82383128   # census indirect_town.txt
+82382F80 4 82523F18   # census indirect_town.txt
+82382F80 5 82383138   # census indirect_town.txt
+82384F40 0 8238D630   # census indirect_town.txt
+82385018 0 8238CDF8   # census indirect_town.txt
+82385018 5 8238CEE8   # census indirect_town.txt
+823856E8 0 8238E398   # census indirect_town.txt
 82385BF0 0 8238E2A0   # 64058, 100.00 %
+823868E0 1 8238E3A8   # census indirect_town.txt
+82387838 1000 82388A98   # census indirect_town.txt
+82387BB8 1000 822FAE10   # census indirect_town.txt
+82387C58 1000 82237280   # census indirect_town.txt
 823881E0 4 8238AE88   # 20989, 100.00 %
 823881E0 6 82385018 82237BD8 823878E0   # 20933, 100.00 %
 82388370 0 8238AE88   # 67451, 100.00 %
+82388370 1 82385360 82238050 82387788   # census indirect_town.txt
+82388730 0 8238AE88   # census indirect_town.txt
+82388730 1 82385550 822384D0   # census indirect_town.txt
 82388A98 0 8238AE88   # 67284, 100.00 %
+82388A98 1 8238A820   # census indirect_town.txt
+82388A98 2 82385BF0 822387F0 82387838   # census indirect_town.txt
+82388C80 2 82238CE8 82386620   # census indirect_town.txt
+82388C80 3 82238C38 82386560   # census indirect_town.txt
 82388D28 1001 82239308 82386738   # 20095, 100.00 %
+82388E20 0 82386728   # census indirect_town.txt
+82388E20 1 82388D28   # census indirect_town.txt
+82388F88 0 822FAE10 82237128   # census indirect_town.txt
+82389CB8 4 82238050 82387788   # census indirect_town.txt
+8238A820 2 822387F0 82387838   # census indirect_town.txt
+8238B008 0 82386728 82239120   # census indirect_town.txt
+8238B008 3 82388D28   # census indirect_town.txt
+8238B160 0 8238AE88   # census indirect_town.txt
+8238CD88 0 8238E3A8   # census indirect_town.txt
+8238CD88 1 8238E398   # census indirect_town.txt
+8238CDF8 0 8238E3A8   # census indirect_town.txt
+8238CDF8 1 8238D700   # census indirect_town.txt
+8238CEE8 0 8238E398   # census indirect_town.txt
+8238CEE8 1 8238E3A8   # census indirect_town.txt
+8238CFE8 0 821F0B78 821F0E08 821F1580   # census indirect_town.txt
+8238D630 0 8238E3A8   # census indirect_town.txt
+8238D700 0 8238E3A8   # census indirect_town.txt
+8238DA30 0 821F39B0 821F3A28   # census indirect_town.txt
+8238DD68 0 821EFA88 821EFC50   # census indirect_town.txt
+8238DD68 1 821EFA88 821EFC50   # census indirect_town.txt
+8238DF20 0 821F0B78 821F0E08   # census indirect_town.txt
+8238DF20 1 821F0B78 821F0E08   # census indirect_town.txt
+8238E3E0 0 8238CD88   # census indirect_town.txt
+82392888 0 823837B0   # census indirect_town.txt
+82395FF8 0 82523A08   # census indirect_town.txt
+823A48C8 1 82383770   # census indirect_town.txt
+823A48C8 2 82997340   # census indirect_town.txt
+823A48C8 3 823EC730   # census indirect_town.txt
+823A48C8 6 823ECA98   # census indirect_town.txt
+823A48C8 7 823ECED8   # census indirect_town.txt
+823A48C8 8 823ED208   # census indirect_town.txt
+823A48C8 9 823ECC70   # census indirect_town.txt
+823A48C8 10 822413A8   # census indirect_town.txt
+823A48C8 11 823D7098   # census indirect_town.txt
+823ECA98 0 822413A8   # census indirect_town.txt
+823ECA98 1 823D7098   # census indirect_town.txt
+823ECC70 0 822413A8   # census indirect_town.txt
+823ECC70 1 823D7098   # census indirect_town.txt
+823ECED8 0 822413A8   # census indirect_town.txt
+823ECED8 1 823D7098   # census indirect_town.txt
+823ED208 0 822413A8   # census indirect_town.txt
+823ED208 1 82383128   # census indirect_town.txt
+823ED208 2 82554190   # census indirect_town.txt
+823F2720 0 824A0E38   # census indirect_town.txt
+823FA9B8 0 823B05B8   # census indirect_town.txt
 823FE528 0 8267E2F0   # 24889, 100.00 %
 82400D20 6 823FE528   # 22692, 100.00 %
 824018E0 0 823FE5E8   # 40726, 100.00 %
+8244D468 1000 8221C450   # census indirect_town.txt
+824A8280 0 823D7098   # census indirect_town.txt
 824AB6A8 0 826AF678   # 51844, 100.00 %
+824B7FC0 0 824FDE20   # census indirect_town.txt
+824B7FC0 1 824FDE20   # census indirect_town.txt
+824E0168 0 8221D6B8   # census indirect_town.txt
+824E1608 0 8273AB88   # census indirect_town.txt
+824E1608 6 8257EA70   # census indirect_town.txt
+824E1A00 0 8257DCB8   # census indirect_town.txt
+824E1A00 2 8258D240   # census indirect_town.txt
+824E1D60 0 823EDB10   # census indirect_town.txt
+824E3680 0 822413A8   # census indirect_town.txt
+824E3680 1 8256EDE0   # census indirect_town.txt
+824E4528 0 82714A68   # census indirect_town.txt
+824E4528 2 82776BB8   # census indirect_town.txt
+824E4528 3 82776448   # census indirect_town.txt
+824E4A08 0 825774E0   # census indirect_town.txt
+824E5610 0 82714A70   # census indirect_town.txt
+824E5610 6 82554190   # census indirect_town.txt
+824E5610 7 82554190   # census indirect_town.txt
+824E5C88 0 8257EA48   # census indirect_town.txt
+824E5C88 4 825777D8   # census indirect_town.txt
+824E5C88 5 825775F0   # census indirect_town.txt
+824E5C88 8 82577608   # census indirect_town.txt
+824E5FD0 2 82554218   # census indirect_town.txt
+824E7DF8 12 82554288   # census indirect_town.txt
+824EF6B8 0 8249FDC8   # census indirect_town.txt
+8250E810 0 8250F680   # census indirect_town.txt
+8250E810 1 82512D10   # census indirect_town.txt
+8250E810 2 823878E0   # census indirect_town.txt
+8250EC60 0 82549D98   # census indirect_town.txt
+8250ED58 0 8250D9A0   # census indirect_town.txt
+8250EE30 0 8250DB10   # census indirect_town.txt
+8250F680 0 8250DA50   # census indirect_town.txt
+82512D10 0 82993CF0   # census indirect_town.txt
+82523F70 3 82384078   # census indirect_town.txt
+82524C00 0 822413A8   # census indirect_town.txt
+8254A0D8 0 826AF678   # census indirect_town.txt
+8254A738 0 822413A8   # census indirect_town.txt
+8254A738 2 8277B0F8   # census indirect_town.txt
+8254D338 0 824FDE20   # census indirect_town.txt
+8254D338 1 823878E0   # census indirect_town.txt
+8254D338 2 823878E0   # census indirect_town.txt
+8254D338 3 823878E0   # census indirect_town.txt
+8254D338 4 823878E0   # census indirect_town.txt
+8254D568 0 823878E0   # census indirect_town.txt
+8254D568 1 823878E0   # census indirect_town.txt
+8254D568 2 823878E0   # census indirect_town.txt
+8254D568 3 823878E0   # census indirect_town.txt
+8255AEE8 1 8269F228   # census indirect_town.txt
+825774E0 0 823D7098   # census indirect_town.txt
+82578DF8 0 826AF678   # census indirect_town.txt
+8257A8A0 0 8258D240   # census indirect_town.txt
+8257A8A0 5 8258D250   # census indirect_town.txt
+8257AAC0 0 8257EE00   # census indirect_town.txt
+8257AAC0 1 8257EE70   # census indirect_town.txt
+8257AAC0 3 8257EE70   # census indirect_town.txt
+8257EE00 0 825542C0   # census indirect_town.txt
+8257EE00 1 825542D0   # census indirect_town.txt
+8257EE70 0 825542C0   # census indirect_town.txt
+82584010 0 826AF678   # census indirect_town.txt
+82584158 3 8258D240   # census indirect_town.txt
+8258B390 0 826AF678   # census indirect_town.txt
+8258B390 1 826AF678   # census indirect_town.txt
+825ABA98 0 825AA630   # census indirect_town.txt
+825EF730 0 826AF678   # census indirect_town.txt
+825EF730 1 82681AE0   # census indirect_town.txt
+825EF730 2 823B45F8   # census indirect_town.txt
+82606CD8 0 824FDE20   # census indirect_town.txt
+82606F30 0 824FDE20   # census indirect_town.txt
+82606FE0 0 824FDE20   # census indirect_town.txt
+82606FE0 1 826E7818   # census indirect_town.txt
+82606FE0 2 826B1F80   # census indirect_town.txt
+82606FE0 3 826B23F0   # census indirect_town.txt
+82606FE0 4 824FDE20   # census indirect_town.txt
+82606FE0 5 824FDE20   # census indirect_town.txt
+82606FE0 6 8266B220 828FD658   # census indirect_town.txt
+8263A790 0 82512CE0   # census indirect_town.txt
+8263A790 1 8250E810   # census indirect_town.txt
+8263A790 3 82512CE0   # census indirect_town.txt
+826459C8 0 82965F18   # census indirect_town.txt
+826459C8 1 829787F8   # census indirect_town.txt
+82657418 1000 8226CAB0   # census indirect_town.txt
+82657428 1000 8221C580 826F4520   # census indirect_town.txt
+82659ED8 1 824FDE20   # census indirect_town.txt
+82670978 0 821326B8   # census indirect_town.txt
+82670978 1 82701900   # census indirect_town.txt
+82670978 4 82131308   # census indirect_town.txt
 82676C90 1000 8227D7E8   # 54740, 99.71 %
 8267E2F0 0 826A78C8   # 38901, 100.00 %
 826ACC70 0 826AF678   # 34114, 100.00 %
 826AF438 0 828A2948   # 19029, 100.00 %
+826E7818 0 826E7698   # census indirect_town.txt
+826E7818 1 824FDE20   # census indirect_town.txt
+826EB738 0 826E7698   # census indirect_town.txt
+826EB738 1 826E7698   # census indirect_town.txt
+826EB738 2 824FDE20   # census indirect_town.txt
+826EB738 3 826E7698   # census indirect_town.txt
+826EB738 4 826E7698   # census indirect_town.txt
+826EB738 5 823878E0   # census indirect_town.txt
+82711660 1000 82810C80 82269E48 8280BA88   # census indirect_town.txt
 827116E0 1000 821D50B0   # 72953, 99.70 %
+827116F0 1000 82382F80 82523F70   # census indirect_town.txt
+82711738 1000 82382F20   # census indirect_town.txt
+827198B0 0 8266B220 828FD658   # census indirect_town.txt
+82719C28 0 822413A8   # census indirect_town.txt
+82719C28 1 825EEDB8   # census indirect_town.txt
+82719C28 2 82681AE0   # census indirect_town.txt
+8271A330 0 822413A8   # census indirect_town.txt
+8271A330 1 825EEBF0   # census indirect_town.txt
+8271A3E0 0 822413A8   # census indirect_town.txt
+8271A3E0 1 825EF518   # census indirect_town.txt
+82726BB8 0 82554190   # census indirect_town.txt
+827305C0 0 82730760 827456E8   # census indirect_town.txt
+8273E4B8 0 82554298   # census indirect_town.txt
+8273E4B8 1 825542A0   # census indirect_town.txt
+8273E8C0 0 822413A8   # census indirect_town.txt
+8273E8C0 1 82554298   # census indirect_town.txt
+8273E8C0 2 8250ED58   # census indirect_town.txt
+8273EBE0 0 824FDE20   # census indirect_town.txt
+8273EBE0 1 82549D98   # census indirect_town.txt
+8273EBE0 3 8250EC60   # census indirect_town.txt
+8276AAC8 0 826AF678   # census indirect_town.txt
+8276AC70 0 82776448   # census indirect_town.txt
+8276AC70 1 82714A58   # census indirect_town.txt
+8276AE00 6 82776458   # census indirect_town.txt
+8276C430 0 826AF678   # census indirect_town.txt
+8276D188 0 826AF678   # census indirect_town.txt
+8276D188 1 82163188   # census indirect_town.txt
+82774150 0 826AF678   # census indirect_town.txt
+82774150 1 826AF678   # census indirect_town.txt
+82775248 0 826AF678   # census indirect_town.txt
+82775248 1 826AF678   # census indirect_town.txt
+82775248 2 82704990   # census indirect_town.txt
+8277B0F8 0 826AF678   # census indirect_town.txt
+82783570 0 826AF678   # census indirect_town.txt
+82783680 0 826AF678   # census indirect_town.txt
+82783680 2 826AF678   # census indirect_town.txt
 827A3778 0 827EC650 827F73A0   # 93338, 100.00 %
 827A3928 1000 821737C0   # 19754, 99.99 %
 827A8F40 1 827D9570   # 78175, 100.00 %
+827BEB30 0 821875D0   # census indirect_town.txt
 827C5A08 1000 827F3268   # 37628, 100.00 %
 827CFFC0 0 821420B8   # 31050, 100.00 %
+827D1A48 0 82828EF8 82828E20   # census indirect_town.txt
+827D1A48 2 82828EF8 82828E20   # census indirect_town.txt
 827D1A48 4 82828EF8 82828E20   # 395398, 100.00 %
 827D1A48 5 82828EF8 82828E20   # 197676, 100.00 %
 827D1A48 6 82828EF8 82828E20   # 401318, 100.00 %
@@ -159,7 +451,9 @@
 827DB7A0 0 827F3268   # 264621, 99.74 %
 827E0380 0 82137268 821372A0 821372D8   # 599030, 99.85 %
 827E3450 0 82137DC8   # 119875, 100.00 %
+827E4018 0 82137DC8   # census indirect_town.txt
 827E5F90 0 823878E0 827F3268   # 32758, 100.00 %
+8281CFC8 0 82137DC8   # census indirect_town.txt
 82821E08 0 827C0E28 827C0AC8 827C1448   # 252926, 100.00 %
 82822C90 4 82821CE8   # 55476, 100.00 %
 82822C90 5 82821CE8   # 29025, 100.00 %
@@ -224,12 +518,20 @@
 828A2BB0 5 82263BE8   # 101833, 99.84 %
 828A4270 0 821326B8   # 197780, 100.00 %
 828A4270 1 82131308   # 197780, 100.00 %
+828A5780 0 828A2BB0   # census indirect_town.txt
 828A5780 1 828A2948   # 22379, 100.00 %
 828A6308 0 8297F220   # 285841, 100.00 %
 828A6308 1 8297F228   # 285843, 100.00 %
 828A6518 0 827DB6E8   # 270883, 100.00 %
 828A6518 1 827DB6B8   # 270883, 100.00 %
 828A6518 2 827DB948   # 270883, 100.00 %
+828A6518 3 827DB6E8   # census indirect_town.txt
+828A6518 4 827DB6B8   # census indirect_town.txt
+828A6518 5 827DB948   # census indirect_town.txt
+828A6518 6 827DB6E8   # census indirect_town.txt
+828A6518 7 827DB6B8   # census indirect_town.txt
+828A6518 8 827DB948   # census indirect_town.txt
+828A6518 9 827DB9A8   # census indirect_town.txt
 828A6518 10 827DB8E8   # 285762, 100.00 %
 828A6688 8 827DB7A0   # 285762, 100.00 %
 828A6688 9 827DA898   # 285762, 100.00 %
@@ -253,24 +555,45 @@
 828AD1F8 2 828AC4D8   # 251896, 100.00 %
 828AD1F8 3 828AC320   # 251896, 100.00 %
 828AD1F8 4 828AC380   # 251896, 100.00 %
+828AD8B0 0 827F3268   # census indirect_town.txt
 828AE550 0 828BAA20   # 18196, 100.00 %
+828AE5A8 0 828B28A0   # census indirect_town.txt
+828AE808 0 828BBC90   # census indirect_town.txt
+828AE8D8 0 828BC418 828BD348   # census indirect_town.txt
 828B0498 0 8213AF50   # 41788, 100.00 %
 828B0AA0 0 82945350   # 41776, 100.00 %
 828B0C20 0 8213AFB8 828B1540   # 428570, 100.00 %
+828B28A0 0 828BBB48   # census indirect_town.txt
 828B29A8 1 828BBB48   # 344765, 100.00 %
+828B9EB8 0 82953790 828BC630 828BD5F0   # census indirect_town.txt
 828BAA20 0 828B8800   # 18196, 100.00 %
 828BAAB8 0 82672338   # 1101163, 100.00 %
 828BAAB8 1 828B89D0   # 1101143, 100.00 %
 828C2038 0 828CC5F0 828CC6C8   # 353426, 100.00 %
-828F55F0 1000 828FB128   # 1509721, 97.41 %
+828F55F0 1000 828FB128 82900DB8   # 1509721, 97.41 %
 828FB128 1000 828FBD30   # 1470553, 100.00 %
 82904E58 0 82246CF8   # 19030, 100.00 %
 82904E58 1 82246D48   # 19030, 100.00 %
 82904E58 2 82246D60   # 19030, 100.00 %
 82904E58 3 82246DA8   # 19030, 100.00 %
-8291DA80 0 82939E98   # 19616, 95.35 %
+82908758 1 82263BE8   # census indirect_town.txt
+829088B8 0 823878E0 82530F40   # census indirect_town.txt
+829088B8 2 82246D48   # census indirect_town.txt
+829088B8 12 82263BF0 822471D8   # census indirect_town.txt
+8290D7A0 2 82263BE8   # census indirect_town.txt
+8290FAC8 0 82263BF0   # census indirect_town.txt
+8291A738 0 8292D6B0 8292F050   # census indirect_town.txt
+8291DA80 0 82939E98 823878E0   # 19616, 95.35 %
+8291DFB8 0 82941318   # census indirect_town.txt
+8291E270 2 82263BF0   # census indirect_town.txt
+8291E270 4 82263BF0   # census indirect_town.txt
+8291E270 5 82931C98   # census indirect_town.txt
 82920B58 0 82932938   # 19030, 100.00 %
 82920C88 0 82931DA8   # 19030, 100.00 %
+82930800 1000 8291D078   # census indirect_town.txt
+82931378 0 8291E3E0   # census indirect_town.txt
+82939E98 0 8294D628   # census indirect_town.txt
+8293FFF0 0 82959798   # census indirect_town.txt
 82940E38 0 829472C8 82952F98   # 24599, 100.00 %
 82941318 0 829399F8 8294CF28   # 38216, 100.00 %
 82941318 1 82944378   # 38138, 100.00 %
@@ -299,18 +622,28 @@
 82964068 2 82979168   # 64283, 98.77 %
 82966910 1000 829AB440 823878E0   # 215528, 99.99 %
 82966978 1000 823878E0 829AB468   # 45779, 100.00 %
+82966A28 0 828AC338   # census indirect_town.txt
+82966A28 1 828AC390   # census indirect_town.txt
+82966A28 4 828AC380   # census indirect_town.txt
 829672D0 0 8299B6D0 8296A900   # 22230, 100.00 %
+8296A7F0 0 829B3990 829B3920 829B38E8   # census indirect_town.txt
 8296AA10 0 8298FE40 823878E0   # 48462, 99.61 %
 82973FF8 0 823878E0   # 26747, 98.56 %
+829745C0 0 828AC338   # census indirect_town.txt
+829745C0 1 828AC390   # census indirect_town.txt
+829745C0 2 828AC380   # census indirect_town.txt
+8297C520 0 828AD8B0   # census indirect_town.txt
+8297C700 0 8297C520   # census indirect_town.txt
 8298EA38 0 82263BE8   # 690829, 100.00 %
 8298ED18 0 823878E0 82966910   # 1607094, 100.00 %
-8298ED98 0 823878E0   # 1069052, 91.17 %
+8298ED98 0 823878E0 8296AA10 82966978   # 1069052, 91.17 %
 8298EE60 1 828AD1F8   # 313714, 80.29 %
 8298FE40 0 82973FF8 829902C0   # 42807, 100.00 %
 8298FE40 1 82974190 8296F858   # 42807, 100.00 %
 82991748 2 829A7630   # 38299, 100.00 %
 82991970 0 829B70C8   # 38299, 83.58 %
 82991B38 0 828AD010   # 38299, 83.58 %
+82993CF0 1000 824A1BC8 82263BE8 826305B0   # census indirect_town.txt
 829992C0 0 82992F78   # 48845, 100.00 %
 829992C0 1 82997490   # 48845, 100.00 %
 8299B610 0 829787E8   # 26500, 71.23 %
@@ -321,7 +654,9 @@
 8299B6D0 2 82978F78 829782D0   # 32857, 100.00 %
 8299B6D0 3 82978F78 829782D0   # 32857, 100.00 %
 8299B6D0 4 82978F78 829782D0   # 32857, 100.00 %
+8299B8F0 1000 829B7210   # census indirect_town.txt
 8299FA78 12 829B6F98   # 25308, 100.00 %
+829B14C8 0 8299BAD8   # census indirect_town.txt
 829B55D8 0 8298E4C8   # 27716, 96.97 %
 829B6EA0 0 829BA498   # 72272, 100.00 %
 829B6EE8 0 829B7008   # 131709, 100.00 %
@@ -333,7 +668,69 @@
 829BDA70 2 829A7630   # 38299, 100.00 %
 829BDFB0 0 829A7630   # 38299, 100.00 %
 829BDFB0 1 829B70C8   # 38299, 83.58 %
+829FCC00 0 821AC988   # census indirect_town.txt
+829FCCD0 0 82A49600   # census indirect_town.txt
+829FD790 1000 829FD460   # census indirect_town.txt
+829FD918 0 829FD4C8 82A09198   # census indirect_town.txt
+829FDE18 0 829FD468 82A091B0   # census indirect_town.txt
+829FDEF8 0 829FD478 82A09298   # census indirect_town.txt
+82A00E10 0 82A23C90   # census indirect_town.txt
+82A0E8E8 0 82A303C0   # census indirect_town.txt
+82A0FFB0 0 82A303C0   # census indirect_town.txt
+82A11F30 0 829FE5D8   # census indirect_town.txt
+82A1B0F0 0 82A07D70   # census indirect_town.txt
+82A1B0F0 1 82A01E78   # census indirect_town.txt
+82A1B0F0 2 821AC998   # census indirect_town.txt
+82A1B0F0 3 82A01FF0   # census indirect_town.txt
+82A1B0F0 4 82A1BFE8   # census indirect_town.txt
+82A1B0F0 5 82A01FD0   # census indirect_town.txt
+82A1BFE8 0 82A02BE0 829FD918   # census indirect_town.txt
+82A1E5A8 0 82A01780   # census indirect_town.txt
+82A1E5A8 1 822FAFE0   # census indirect_town.txt
+82A1E5A8 2 821AC998   # census indirect_town.txt
+82A1E5A8 3 82A00180   # census indirect_town.txt
+82A1E5A8 4 82A2ED48   # census indirect_town.txt
+82A1E820 0 829FD4C8 829FD918   # census indirect_town.txt
+82A1E820 1 82A01780   # census indirect_town.txt
+82A1E820 2 822FAFE0   # census indirect_town.txt
+82A1E820 3 821AC998   # census indirect_town.txt
+82A1E820 4 82A00180   # census indirect_town.txt
+82A1E820 5 82A11F30   # census indirect_town.txt
+82A1EE98 0 82A02BE0   # census indirect_town.txt
+82A2E930 0 82A2E930 8226F8E0 8226BF08   # census indirect_town.txt
+82A2EA20 0 82A0FFB0 82A30270   # census indirect_town.txt
+82A2ED48 0 82A0E8E8   # census indirect_town.txt
+82A2ED48 1 8226BF08 82A2E930   # census indirect_town.txt
+82A2ED48 2 82A0E8E8   # census indirect_town.txt
+82A2ED48 3 8226F8E0 82A2E930   # census indirect_town.txt
+82A2FD60 0 829FDEF8   # census indirect_town.txt
+82A2FD60 1 82A23398   # census indirect_town.txt
+82A2FD60 2 82A303C0 8239AB10   # census indirect_town.txt
+82A30270 0 82A303C0   # census indirect_town.txt
 82A31578 0 82A3AA48   # 54219, 99.64 %
 82A31578 1 821AC988   # 54219, 100.00 %
+82A35B28 2 821AC988   # census indirect_town.txt
+82A39E30 0 82A3DFB0   # census indirect_town.txt
+82A3B628 0 822680C0 8223F5E8 82352B10   # census indirect_town.txt
+82A49600 0 82A3AA90 82A3BA00   # census indirect_town.txt
+82AA5CA8 2 82B6E1E8   # census indirect_town.txt
+82AA5CA8 3 82B6E1E8   # census indirect_town.txt
+82AA5CA8 4 82B6E1E8   # census indirect_town.txt
+82AA5CA8 5 82B6E1E8   # census indirect_town.txt
+82AB4828 1 82A00180   # census indirect_town.txt
+82AB4828 2 821ACAE0   # census indirect_town.txt
+82AB4828 3 82A23C90   # census indirect_town.txt
+82AB4828 4 82A00E10   # census indirect_town.txt
+82AC0550 0 82A02890   # census indirect_town.txt
+82AC0550 1 829FDE18 82A23670 82A05078   # census indirect_town.txt
+82AC13B8 0 82A028F0   # census indirect_town.txt
+82AC13B8 1 829FDEF8 82A05238   # census indirect_town.txt
+82AC69B8 0 829FDEF8   # census indirect_town.txt
+82AC69B8 1 829FDE18   # census indirect_town.txt
+82AC69B8 2 829FD790   # census indirect_town.txt
+82AC6BE8 1 82A00180   # census indirect_town.txt
+82AC6BE8 2 821AC998   # census indirect_town.txt
+82AC6BE8 3 82A2ED48   # census indirect_town.txt
 82B5A620 1 82B55B68   # 19030, 100.00 %
+82B6E1E8 0 821ACB30   # census indirect_town.txt
 82B9C160 0 82B9B458   # 92700, 100.00 %

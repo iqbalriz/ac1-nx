@@ -53,13 +53,18 @@ def patch(text, where):
             body = text[at:end]
             if NOTE in body:
                 continue
-            prefix = 'ctx.' if body.startswith('DEFINE') else 'l_'
-            move = re.compile(r'\tif \(REX_PROMOTED_IS\(ctr\.u32, 0x8282D4E0u\)\)[^\n]*\n(?:\t//[^\n]*\n)?\t' + re.escape(prefix + keep) +
-                              r'\.u64 = ' + re.escape(prefix) + r'r3\.u64;[^\n]*\n')
-            places = [m.end() for m in move.finditer(body)]
+            # The kept register is ctx.r28 in the function, l_r28 in a copy, or a local of its own, r28, in both (2026-12-25:
+            # renut_config.toml's non_volatile_as_local); the object's register, a saved one too, has the same form.
+            result = r'ctx\.' if body.startswith('DEFINE') else 'l_'
+            move = re.compile(r'\tif \(REX_PROMOTED_IS\(ctr\.u32, 0x8282D4E0u\)\)[^\n]*\n(?:\t//[^\n]*\n)?\t(' + result + '|)' + keep +
+                              r'\.u64 = ' + result + r'r3\.u64;[^\n]*\n')
+            places = [(m.end(), m.group(1)) for m in move.finditer(body)]
             if len(places) != 1:
                 sys.exit(f'ac1_query_object: {where}: sub_{name} has {len(places)} lookups, not one')
-            text = text[:at + places[0]] + f'\t{NOTE}{prefix}{obj}.u32, {prefix}{keep}.u32);{nl}' + text[at + places[0]:]
+            end_of_move, prefix = places[0]
+            if not prefix and not all(re.search(r'^\s+PPCRegister %s(?:\{\}| = [^;\n]*);' % r, body, re.M) for r in (keep, obj)):
+                sys.exit(f'ac1_query_object: {where}: sub_{name}: {keep} and {obj} are not both locals')
+            text = text[:at + end_of_move] + f'\t{NOTE}{prefix}{obj}.u32, {prefix}{keep}.u32);{nl}' + text[at + end_of_move:]
     if any(counts) and 'void ' + NOTE not in text:  # behind the last line of the head's own includes
         code = re.search(r'^(?:namespace |DEFINE_REX_FUNC|DECLARE_REX_FUNC|REX_EXTERN|static |template |\[\[)', text, re.M)
         at = [m.end() for m in re.finditer(r'^#(?:include|pragma once)[^\n]*\n', text[:code.start()], re.M)]
