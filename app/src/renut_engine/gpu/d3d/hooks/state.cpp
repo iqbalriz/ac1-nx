@@ -7,6 +7,7 @@
  * which the game's inline SetRenderState / SetSamplerState call through).
  * The rest are D3DDevice_Set* and the CDevice internals that write the ring.
  */
+#include "ac1_bones.h"
 #include "renut_engine/gpu/ssasr_host50.h"  // ssasr-nx (2026-11-26, batch 4)
 #include <rex/latched_switch.h>  // port 459
 #include <cstring>
@@ -1173,8 +1174,10 @@ void GpuLoadShaderConstantF4Pointer(u32 device_va, u32 pixel, u32 start, u32 cou
 // sub_827E1A18 / sub_827E1960): the packet is written to the device's command ring first, then the bones to the memory
 // it names, all inside sub_827E1F08, or an earlier draw's bones are named again. So after the game's function the packet
 // it left last is read (header, physical address, first dword, dwords) and its constants stored in the device.
+//
+// 2026-12-26: and in the game's own notes of the constants it set (its device object + 16; why: ac1_bones.cpp).
 namespace renut::gpu::native {
-bool LoadAluConstantPacket(u32 device_va, const be_u32 *packet) {
+bool LoadAluConstantPacket(u32 device_va, const be_u32 *packet, u32 notes_va) {
   auto *device = GuestPtr<d3d::Device>(device_va);
   if (!device || (u32(packet[0]) & 0xFFFFFF00u) != 0xC0022F00u)
     return false;
@@ -1187,6 +1190,8 @@ bool LoadAluConstantPacket(u32 device_va, const be_u32 *packet) {
   const u32 pixel = index >> 10, start = (index & 1023) >> 2, count = dwords >> 2;
   auto *registers = pixel ? device->m_Constants.PixelShaderF : device->m_Constants.VertexShaderF;
   std::memcpy(registers[start], data, size_t(count) * 16);
+  if (notes_va && ::ac1::bones::NoteOn())
+    std::memcpy(GuestPtr<u8>(notes_va + 16 + (pixel * 256 + start) * 16), data, size_t(count) * 16);
   uint64_t mask = 0;
   for (u32 group = start >> 2; group <= (start + count - 1) >> 2; ++group)
     mask |= uint64_t(1) << (63 - group);
@@ -1213,6 +1218,11 @@ BANJO_RENUT_HOOK_RAW(sub_827E1F08) {
   // call's own piece of the guest stack, and the ring stays as it was.
   const u32 ring = d.W(off::Ring), guarantee = d.W(off::RingGuarantee);
   const u32 r1 = ctx.r1.u32, scratch = r1 - 0x40;  // the first dword is written at + 4
+  // ac1-nx (2026-12-26): the object's record of its bones (sub_827E1F08: r26 + 4): another thread may be writing them (ac1_bones.cpp).
+  const auto *mesh = GuestPtr<const be_u32>(ctx.r6.u32);
+  const auto *part = GuestPtr<const u8>(ctx.r3.u32);
+  const u32 record = mesh && part ? u32(mesh[0]) + part[12] * 268u + 4u : 0;
+  const int mark = ::ac1::bones::Enter(record);
   ctx.r1.u64 = r1 - 0x80;
   d.SetW(off::Ring, scratch);
   d.SetW(off::RingGuarantee, scratch + 0x30);  // never a KickOff
@@ -1221,11 +1231,13 @@ BANJO_RENUT_HOOK_RAW(sub_827E1F08) {
   ctx.r1.u64 = r1;
   d.SetW(off::Ring, ring);
   d.SetW(off::RingGuarantee, guarantee);
+  const auto *packet = GuestPtr<const be_u32>(end - 12);
+  ::ac1::bones::Leave(mark, record, end == scratch + 16 ? GuestPhysicalPtr<const u8>(u32(packet[1]) & 0x1FFFFFFFu) : nullptr,
+                      end == scratch + 16 ? (u32(packet[3]) & 0xFFFu) * 4 : 0);
   if (end == scratch)  // no packet: the game's bone buffer is full (sub_827E1A18 gave 0)
     return;
-  const auto *packet = GuestPtr<const be_u32>(end - 12);
   static uint32_t logged = 0;
-  if ((end != scratch + 16 || !::renut::gpu::native::LoadAluConstantPacket(device_va, packet)) && logged < 8) {
+  if ((end != scratch + 16 || !::renut::gpu::native::LoadAluConstantPacket(device_va, packet, u32(context[1]))) && logged < 8) {
     ++logged;
     RGPU_WARN("[ac1] sub_827E1F08's constant packet not taken ({} bytes, device {:08X}): {:08X} {:08X} {:08X} {:08X}",
               end - scratch, device_va, u32(packet[0]), u32(packet[1]), u32(packet[2]), u32(packet[3]));

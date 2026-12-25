@@ -1,6 +1,9 @@
 /**
  * @file    gpu/guest/command_buffers.cpp
  */
+#if !defined(__SWITCH__)
+#include "ac1_late_writes.h"  // ac1-nx (2026-12-26): a diagnostic
+#endif
 #include "renut_engine/gpu/guest/command_buffers.h"
 #include "renut_engine/gpu/stage_census.h"  // blur-nx (2026-11-17, the Renut audit's census)
 #include "renut_engine/gpu/host_batch.h"  // blur-nx (2026-11-18, the Renut host batch)
@@ -3504,7 +3507,13 @@ struct Scope {
               hint_fields = 0;
             }
             SetReplayStackHeaders(StackHeadersOf(buffer, e.op));  // blur-nx (2026-11-10, port 76; its key 215)
+#if !defined(__SWITCH__)
+            ::ac1::late_writes::g_buffer = command_buffer_va, ::ac1::late_writes::g_op = u32(e.op), ::ac1::late_writes::g_ops = u32(op_count);  // ac1-nx: ac1_diag_place
+#endif
             DrawStateLocked(state, CallOf(sop.call, arena), &constants);
+#if !defined(__SWITCH__)
+            ::ac1::late_writes::g_buffer = 0;
+#endif
             SetReplayStackHeaders(nullptr);
             g_chain_hint = {};
             if (kinds)
@@ -3820,7 +3829,13 @@ struct Scope {
       if (op.binding)
         ApplyBindingLocked(op.binding);  // halo3-nx (2026-11-03)
       SetReplayStackHeaders(StackHeadersOf(buffer, op_index));  // blur-nx (2026-11-10, port 76; its key 215)
+#if !defined(__SWITCH__)
+      ::ac1::late_writes::g_buffer = command_buffer_va, ::ac1::late_writes::g_op = u32(op_index), ::ac1::late_writes::g_ops = u32(op_count);  // ac1-nx: ac1_diag_place
+#endif
       DrawStateLocked(state, call, &constants);
+#if !defined(__SWITCH__)
+      ::ac1::late_writes::g_buffer = 0;
+#endif
       SetReplayStackHeaders(nullptr);
       g_draw_slot_extents = nullptr;
       g_draw_resources = nullptr;

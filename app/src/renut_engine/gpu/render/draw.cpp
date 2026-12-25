@@ -1,6 +1,9 @@
 /**
  * @file    gpu/render/draw.cpp
  */
+#if !defined(__SWITCH__)
+#include "ac1_late_writes.h"  // ac1-nx (2026-12-26): a diagnostic
+#endif
 #include "renut_engine/gpu/render/draw.h"
 #include "renut_engine/gpu/render/oob_triangles.h"  // ssasr-nx (ssasr_oob_triangles; port 394)
 #include "renut_engine/gpu/render/texture_layout.h"  // ssasr-nx (2026-11-28): TiledOffset2D (small readbacks)
@@ -1373,6 +1376,9 @@ struct PendingCopy {
   const u8 *src = nullptr;
   u8 *dst = nullptr;
   u32 size = 0;
+#if !defined(__SWITCH__)
+  uint64_t vs = 0;  // ac1-nx (2026-12-26): ac1_diag_late_writes
+#endif
 };
 std::vector<PendingStreamFill> g_stream_fills;
 std::vector<HostVertexElement> g_fill_elements;  // banjo-nx (2026-10-23, batch 6): the fills' elements, emptied with them
@@ -12197,6 +12203,9 @@ UploadAllocation UploadVertexFetchData(const GuestDevice &device, const DrawCall
           g_contained_bytes += c.size;
         } else {
           g_copy_fills.push_back({c.src, dst, c.size});
+#if !defined(__SWITCH__)
+        g_copy_fills.back().vs = g_fetch_census_vs;  // ac1-nx (2026-12-26): ac1_diag_late_writes
+#endif
           queued = true;
           known = {c.src, c.size, g_fetch_copy_generation, alloc.ref.ref, at, g_flush_serial + 1, UploadRing::Resets(),
                    0, dst};
@@ -12204,6 +12213,9 @@ UploadAllocation UploadVertexFetchData(const GuestDevice &device, const DrawCall
         }
       } else {
         g_copy_fills.push_back({c.src, dst, c.size});
+#if !defined(__SWITCH__)
+        g_copy_fills.back().vs = g_fetch_census_vs;  // ac1-nx (2026-12-26): ac1_diag_late_writes
+#endif
         queued = true;
       }
       if (census && queued) [[unlikely]] {
@@ -16417,6 +16429,14 @@ void FlushVertexFillsLocked() {
       job->Run();
   }
   g_pgr3_fills_kept += g_stream_fills.size();
+#endif
+#if !defined(__SWITCH__)
+  if (::ac1::late_writes::On()) [[unlikely]] {  // ac1-nx (2026-12-26): what the game writes after these reads
+    for (const PendingStreamFill &f : g_stream_fills)
+      ::ac1::late_writes::Read('s', f.guest, GuestReadablePrefix(f.guest, size_t(f.count) * f.stride), 0, f.stride);
+    for (const PendingCopy &c : g_copy_fills)
+      ::ac1::late_writes::Read('f', c.src, GuestReadablePrefix(c.src, c.size), c.vs, 0);
+  }
 #endif
   for (const PendingStreamFill &f : g_stream_fills) {
     // sasrt-nx (2026-12-02, sasrt_renut_kick_stream_copies): the kick's copy of these bytes when there is one: the
@@ -23255,6 +23275,31 @@ inline bool Pgr3CubeFaceSkipped(u32 face) {
 }  // namespace
 
 bool DrawStateLocked(const u8 *device_state, const DrawCall &call, const ReplayConstants *replay) {
+#if !defined(__SWITCH__)
+  if (::ac1::late_writes::PlaceOn()) [[unlikely]] {  // ac1-nx (2026-12-26): ac1_diag_place, a diagnostic
+    ::ac1::late_writes::DrawFacts f;
+    const GuestDevice device(device_state);
+    f.buffer = ::ac1::late_writes::g_buffer;
+    f.op = ::ac1::late_writes::g_op;
+    f.ops = ::ac1::late_writes::g_ops;
+    f.vs = device.U32(d3d::kDeviceOffsetVertexShader);
+    f.ps = device.U32(d3d::kDeviceOffsetPixelShader);
+    f.target = device.U32(d3d::kDeviceOffsetRenderTargets);
+    f.depth = device.U32(d3d::kDeviceOffsetDepthStencil);
+    f.index_buffer = device.U32(d3d::kDeviceOffsetIndexBuffer);
+    f.stream = device.VertexFetchWord(d3d::kFirstVertexFetchIndex + d3d::StreamFetchIndex(0), 0) & ~3u;
+    f.start = call.indexed ? call.start_index : call.start_vertex;
+    f.count = call.count;
+    f.base = call.base_vertex;
+    f.set = replay ? replay->vs_set : ~uint64_t(0);
+    const FloatConstants constants = DrawFloatConstants(device_state, replay, false);
+    for (u32 r = 0; r < 12; ++r)
+      std::memcpy(f.c + r * 16, constants.Register(r), 16);
+    for (u32 r = 0; r < 12; ++r)
+      std::memcpy(f.bones + r * 16, constants.Register(120 + r), 16);
+    ::ac1::late_writes::Place(f);
+  }
+#endif
   FlushHeldStripsIfAnyLocked();  // transformers-nx (transformers_renut_tiled_strips)
   static const bool oob_on = REXCVAR_GET(ssasr_oob_triangles);
   if (oob_on && call.indexed && call.count >= 6 && !call.up_indices) [[unlikely]] {

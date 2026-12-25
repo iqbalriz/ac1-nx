@@ -49,6 +49,8 @@ and spongebob-nx were. The game's files are never in this repository and are nev
   allocation's flags, Clear / ClearF's stencil, Resolve's level, slice and parameters, Swap's parameters.
 - **Shader constants loaded by the GPU**: the game writes LOAD_ALU_CONSTANT packets for its bones (sub_827E1F08) and for
   pixel constants 96-99 (sub_8214F328). Renut runs no packets, so the hooks copy the constants into the device.
+  Two things the Xbox's order gave for free have to be done by hand (`app/src/ac1_bones.cpp`): the game's own notes of the
+  constants it set (its device object + 16) must learn of the copy, and bones another thread is still writing must be waited for.
 - Vertex declarations: the game's helper (sub_827AB0D8) is hooked; SetVertexDeclaration is inlined (device +11812).
 - Occlusion queries: the state byte is at +16 in this XDK (1 ended, 2 begun), not bit 0x40 of +20. The game draws a depth
   pass with a query an object (sub_82136E80, r9 = 1), then leaves out of the main pass every object with 5 % or less of

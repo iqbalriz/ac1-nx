@@ -266,3 +266,16 @@
   - banjo_display_sync (the limiter's releases on the display's refreshes) is off in this port: Kane & Lynch's file, from which ours
     came, had left Katamari's keys out until measured here. The next console test has it on. street12_present_two_refreshes and
     street12_present_after_submit (each image kept for a fixed refresh) can be switched during a run and are compared in turns.
+- 2026-12-26, a drawing fault found and fixed: for one frame a plant stood at the player's waist, long dark splinters ran across the
+  picture, a shadow fell from nothing. On the PC, standing still in town, in 51 of 2,142 pictures (2.4 %), more often on the move; in
+  every generation of the code since the first, so not from this round. The game has the GPU load its bones into the vertex constants
+  120-247; our hook copied them into the device at the call (d3d/hooks/state.cpp). Two causes (app/src/ac1_bones.cpp):
+  - The game keeps its own notes of the constants it set and passes on only what differs from them. The bones we copied were not in the
+    notes: the matrices of the same plants as at the last time were not passed on, and the plants were drawn with the bones of whoever came in
+    between. The bones go into the notes too now (ac1_bones_note).
+  - Several threads record a frame, and an object's bones are written by the first that needs them; the others name the same place
+    at once, right for a GPU that reads later, but here the copy came too early 200 to 400 times a minute. It waits now until they are
+    written, 20 to 80 us (ac1_bones_wait; a "[bones]" line a minute).
+  - Ruled out on the way, each by a run: the machine copies and natives, the guard, the fast draw path, the hidden-object test (off on
+    the PC), the time the renderer reads vertex data at (0 of 801,866 ranges changed after the read), a wrong matrix in c0-c3.
+  - Tools left in (PC only): app/src/ac1_late_writes.cpp (ac1_diag_late_writes, ac1_diag_kick_wait_ms, ac1_diag_place).

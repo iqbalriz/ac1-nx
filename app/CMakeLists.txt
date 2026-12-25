@@ -558,6 +558,7 @@ set(RENUT_SOURCES
     src/ac1_crowd.cpp  # the crowd's size (ac1_crowd_size) and its row in the game menu
     src/ac1_stacks.cpp  # the game threads' call chains, sampled (ac1_stacks_from_s, a diagnostic)
     src/ac1_shadows.cpp  # the far shadow maps and the test of what is hidden, in turns (ac1_far_shadows_every, ac1_hidden_test_every)
+    src/ac1_bones.cpp  # bones another thread is still writing are waited for (plants at the player, splinters, false shadows)
     src/ac1_schedule.cpp  # settings that change by themselves during a run (ac1_set_at, a diagnostic)
     src/cpu/ac1_bink_hevc.cpp  # ac1-nx (2026-12-22, pgr4-nx's): the H.265 movies through Bink's video decode
     src/game_menu.cpp  # blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R on the Switch, F8 on the PC)
@@ -619,7 +620,8 @@ else()
         # Switch profiler counters the native renderer calls (no-ops on PC).
         src/me/me_pc_stubs.cpp
         # Sampling CPU profiler for PC tests, from nfsmw-nx (nfsmw_perfil_pc_desde_s; logs/perfil_pc.csv).
-        src/profiler/nfsmw_perfil_pc.cpp)
+        src/profiler/nfsmw_perfil_pc.cpp
+        src/ac1_late_writes.cpp)  # ac1-nx (2026-12-26): what the game writes after the renderer read it (a diagnostic)
 endif()
 
 if(WIN32)

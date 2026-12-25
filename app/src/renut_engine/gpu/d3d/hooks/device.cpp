@@ -14,6 +14,9 @@
  * (BlockOnFence_hook), and Swap waits when the game gets a frame too far ahead.
  */
 #include <rex/frame_latency.h>  // banjo-nx (2026-10-19)
+#if !defined(__SWITCH__)
+#include "ac1_late_writes.h"  // ac1-nx (2026-12-26): a diagnostic
+#endif
 #include "renut_engine/gpu/stage_census.h"  // blur-nx (2026-11-17, the Renut audit's census)
 #include "renut_engine/gpu/host_batch.h"  // blur-nx (2026-11-18, the Renut host batch)
 #include "renut_engine/display_sync.h"
@@ -1175,6 +1178,10 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
         scaler[i] = i32(u32(p[i]));
   }
   render_thread::QueueFrame([front_buffer, swap_ordinal, scaler] {
+#if !defined(__SWITCH__)
+    if (::ac1::late_writes::On() || ::ac1::late_writes::PlaceOn()) [[unlikely]]
+      ::ac1::late_writes::FrameEnd();  // ac1-nx (2026-12-26): a diagnostic
+#endif
     PresentImage image;
     {
       std::lock_guard lock(State().mutex);
