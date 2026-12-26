@@ -1095,7 +1095,10 @@ int GameMenuDialog::UiLanguage() const {
   rex::Runtime* runtime = runtime_ ? runtime_() : nullptr;
   if (runtime && runtime->kernel_state()) {
     const auto db = runtime->kernel_state()->title_xdbf();
-    if (db.is_valid())
+    // ac1-nx (2026-12-27, from transformers-nx's pull request #1 by mzy1996): the menu has its own complete Chinese texts, so
+    // it keeps them though the game has none (its data: English, Japanese, German, French, Spanish, Italian, Korean).
+    if (db.is_valid() && lang != uint32_t(rex::system::XLanguage::kSChinese) &&
+        lang != uint32_t(rex::system::XLanguage::kTChinese))
       lang = uint32_t(db.GetExistingLanguage(static_cast<rex::system::XLanguage>(lang)));
   }
   return RowOfXLanguage(lang);

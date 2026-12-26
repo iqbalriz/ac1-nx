@@ -451,3 +451,11 @@
     thread changes a value in between) at the rates of the earlier runs (c3ver, r3ver). 352 hooked addresses, none bypassed by a direct call; no function pointer without a function. In all three runs the autosave went through in the background.
   - Console run 7 once more: the Loading thread takes 0.1 % of a core in the median ten seconds, 3.5 % at most in nine of ten, 52 % in the worst: it holds a frame up by its lock, not by the processor time it takes. No yields or priorities for it.
   - `gen5` (`route3.sh`, the lock census at 0.3 ms, a Switch build running beside it): the texture memory's lock waited for once, 0.32 ms, in the whole run; 899 textures unpacked without it.
+    Its one long frame in the walk (148 ms, the task 82175E40) is a restart at the checkpoint: the player was killed, the camera jumps back to the start (as the 130 to 160 ms of console run 7 at town 696 s).
+  - Switch build for the emulator (04:32 to 04:53, `use2e`, NRO 993da941) with round 4's profile (`train_emu26`): of the twelve bulk files' functions 15 lost their counts, nine of them copies of the C library's memset (829BF480), four of loading
+    (829DB478, 829D92B0, 829D97F0, 827D2E48), two static initialisers; renderer 0. No new training needed (`out/play/profnames.py BUILD SOURCE...` names them, 40 s for four files).
+  - Emulator, 05:08 (`emu28.sh`, 650 s, the town save, NRO 993da941): no crash, no new error; the autosave written in the background (14 ms after the call, the old save set aside until then); 812 textures unpacked without the lock,
+    162 ends of a frame moved no block meanwhile, none was moved under a texture being unpacked; the stutter recorder writes its file (a round 0.35 to 0.55 ms in the emulator, on the system core); sound as before.
+    The game menu's two new choices are written as chosen (`ac1_crowd_size = 100`, `ac1_far_shadows_every = 1`) and act at once; "Automatic" and the help texts fit, seen in English and Korean (pictures of the window: `emu29.sh`).
+  - The game menu keeps its Chinese texts though the game has none (its data: English, Japanese, German, French, Spanish, Italian, Korean), as transformers-nx does since mzy1996's pull request #1 there. Seen missing in the emulator's picture in
+    Traditional Chinese: the language's name in Chinese, every text in English.
