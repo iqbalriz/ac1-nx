@@ -468,3 +468,5 @@
   differed, neither a fault of its copy. 82290460 (a passer-by's way on at a junction; in all three cities, both ways round) draws from the game's one random number
   ([82CB83B8] + 4, in 82290678 and 8228FEE8), which other threads draw from between the two passes. 82719920 returns nothing: what differed is what 82B69270 (integer to
   double) leaves in r3, and its one caller, 827198B0, does not read it. Both are on the check's keep list now.
+  Acre 416 M calls: 82290460 alone again. The registers a copy leaves dead overwritten (Jerusalem, Damascus) and everything on as on the console with every mark checked
+  (Jerusalem, 108 people): 0 differences. No crash in the six runs, eight places each, five minutes of walking, climbing and fighting.
