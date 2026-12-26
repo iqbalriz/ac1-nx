@@ -54,7 +54,7 @@ OPERAND = re.compile(r'^simde_mm_load_ps\((%s)\.f32\), simde_mm_load_ps\((%s)\.f
 DECL = re.compile(r'^\tsimde__m128 rex_(?:dp|mv)\d+(?:, rex_(?:dp|mv)\d+)*;\s*$')
 REG = re.compile(r'(?<![\w.])%s(?=\.|\b)' % R)
 LOADED = re.compile(r'simde_mm_load_(?:ps|si128)\((?:\(simde__m128i\*\))?%s\.\w+\)' % R)
-FUNC = re.compile(r'^(?:DEFINE_REX_FUNC\w*\(|(?:template|static|\[\[|inline|REX_)[^;]*\)[^;]*\{\s*$)')
+FUNC = re.compile(r'^(?:DEFINE_REX_FUNC\w*\(|(?:BANJO_HOT_ROOT_SPEC|template|static|\[\[|inline|REX_)[^;]*\)[^;]*\{\s*$)')
 FORGET = re.compile(r'^\s*(?:[A-Za-z_]\w*:|case\b|default\b|switch\b|while\b|for\b|do\b|else\b|\}|\{)|\bsub_[0-9A-Fa-f]{8}\b|__imp__|REX_CALL|'
                     r'REX_INL|REX_LEAF|Native\(|setjmp|longjmp|asm\b|\bf_|\bo_')
 MODE = re.compile(r'fpscr\.|REX_FLUSH')

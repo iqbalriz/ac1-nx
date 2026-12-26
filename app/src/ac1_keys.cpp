@@ -4,7 +4,9 @@
 // Renut's renderer still read them by name, so they are defined here, off: nothing in this build uses their code.
 // Each comes back with its own file once it has been moved to Beautiful Katamari's functions (docs/katamari-notes.md).
 
+#include <rex/chrono/clock.h>
 #include <rex/cvar.h>
+#include <rex/hook.h>
 #include <rex/logging.h>  // pgr3-nx (2026-12-01): renutSetPresentationInterval's line
 
 #include <functional>
@@ -256,3 +258,11 @@ void StartWaitDump() {
   }, false);
 }
 }  // namespace ac1
+
+// ac1-nx (2026-12-26): the game's GetTickCount reads a word that a timer thread of ours fills once a millisecond; on full cores that thread
+// queues behind the game's own (the same priority), and the word is then as old as it is late: one frame's step too short, the next too long. Here
+// the clock itself, which the timer reads too. Nothing else in the game reads the word, so the timer need not hurry any more
+// (kernel_timestamp_interval_ms = 50 in the console's settings: some 950 wake-ups a second less).
+REX_HOOK_RAW(sub_8213B6E8) {
+  ctx.r3.u64 = rex::chrono::Clock::QueryGuestUptimeMillis();
+}

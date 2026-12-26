@@ -67,3 +67,13 @@ renut_occlusion_real = true
 # minutes (PC, 640,000 frames checked against a full decode: no difference). Of about 1,080 MB free in town; under memory
 # pressure the renderer's governor halves it.
 banjo_xma_frame_cache_mb = 256
+
+# The drawing jobs of the shadows and of the picture four times as large: the same draws in the same order with a quarter of the state
+# resets (console 2026-12-26, with the far shadows in turns: 24.2 -> 27.4 fps with 103 people).
+ac1_job_size = 4
+
+# The game asks the clock itself (ac1_keys.cpp, 0x8213B6E8), so the timer that kept a copy of it no longer wakes 1,000 times a second.
+kernel_timestamp_interval_ms = 50
+
+# The recorder's own check of its marks: one op in 256 compared as a whole instead of one in 32 (no fault in any run).
+banjo_renut_tags_check = 256

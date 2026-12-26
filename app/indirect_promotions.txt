@@ -734,3 +734,4 @@
 82B5A620 1 82B55B68   # 19030, 100.00 %
 82B6E1E8 0 821ACB30   # census indirect_town.txt
 82B9C160 0 82B9B458   # 92700, 100.00 %
+821388E8 0 82138AC8 827E0490 827E1160   # ac1-nx (2026-12-26): a material's setters, 86.6 % of 3,928 calls a frame
