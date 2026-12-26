@@ -11,6 +11,7 @@
 #pragma once
 
 #include "plume_render_interface.h"
+#include "plume_deko3d_texel_memo.h"  // ac1-nx (2026-12-26)
 
 #include <deko3d.h>
 
@@ -186,6 +187,9 @@ namespace plume {
         // sasrt-nx (2026-11-08, Deko3DOptions::trackedTargetWait): the fragment-wait epoch (g_deko3dWaitEpoch) of its last
         // sampling bind, copy, resolve or decompression; 0: never.
         mutable uint64_t usedWaitEpoch = 0;
+        // (of rowAlias, below; ac1-nx (2026-12-26): here because markSampled reads it with the two epochs for every texture
+        // bound: a line of its own there, not asked for ahead)
+        const Deko3DTexture *aliasOf = nullptr;
         // sasrt-nx (2026-11-08, Deko3DOptions::trackedReadWait): the fragment-wait epoch of its last write (bound as a target,
         // cleared, copied or resolved into, decompressed); 0: never.
         mutable uint64_t writtenWaitEpoch = 0;
@@ -199,7 +203,6 @@ namespace plume {
         // (markSampled), so a write to it waits for the alias's reads.
         mutable std::unique_ptr<Deko3DTexture> rowAlias;
         mutable uint32_t rowAliasRows = 0;
-        const Deko3DTexture *aliasOf = nullptr;
 
         Deko3DTexture(Deko3DDevice *device, const RenderTextureDesc &desc);
         Deko3DTexture(Deko3DDevice *device) : device(device) {} // swapchain images
@@ -426,6 +429,7 @@ namespace plume {
         uint32_t stageMask = 0;
         uint32_t shaderCount = 0;
         uint32_t blendCount = 0;
+        uint32_t attribCount = 0;  // ac1-nx (2026-12-26): read at every new pipeline; was a line of its own behind attribs
         const DkShader *shaders[3] = {};  // vertex, geometry, fragment (null when absent)
         // banjo-nx (2026-10-19, CPU proposal 13): the shader of each stage (vertex, geometry, fragment; null when
         // absent), so a bind does not ask deko3d, and a hash of each group of the fixed-function state, so a bind
@@ -439,6 +443,8 @@ namespace plume {
         // banjo-nx (2026-10-27, render thread night): the 64-byte lines of the shared constants that hold its
         // bindings' texture and sampler words (bindTextures reads only those).
         uint32_t texLines = 0;
+        // sasrt-nx (2026-11-08, Deko3DOptions::vsInputMask): the attribs that read a buffer (ac1-nx (2026-12-26): as attribCount)
+        uint32_t fetchedAttribs = 0;
         std::vector<Deko3DShaderUsage::TexBinding> texBindings[3];
         uint64_t groupHash[9] = {};
         // The bulk: read when the state groups differ from what is bound.
@@ -454,9 +460,7 @@ namespace plume {
         DkDepthStencilState depthStencil{};
         uint8_t stencilReadMask = 0xFF, stencilWriteMask = 0xFF, stencilReference = 0;
         float depthBias = 0.0f, depthBiasClamp = 0.0f, slopeScaledDepthBias = 0.0f;
-        DkVtxAttribState attribs[32]{};
-        uint32_t attribCount = 0;
-        uint32_t fetchedAttribs = 0;  // sasrt-nx (2026-11-08, Deko3DOptions::vsInputMask): the attribs that read a buffer
+        DkVtxAttribState attribs[32]{};  // (attribCount of them)
         DkVtxBufferState vtxBuffers[16]{};
         uint32_t vtxBufferCount = 0;
         // banjo-nx (2026-10-21, Deko3DOptions::asyncVariants): the stages drawn with their shader's generic variant
@@ -794,6 +798,7 @@ namespace plume {
         void resolveBoundDepth(bool barrierAfter);
         uint64_t currentEpoch() const;
         void bindGraphicsBuffers();
+        void texelStep(uint32_t width, uint32_t height, uint32_t code, uint32_t heights, uint32_t out[2]);  // ac1-nx
         void bindTextures();
         void restoreScissors();
         // renut-ultimate (2026-11-08, Deko3DOptions::depthResolveLazy): the bound dirty depth target left for later (its
@@ -801,6 +806,7 @@ namespace plume {
         // bound again after).
         void deferBoundDepth();
         void resolvePendingDepth(const Deko3DTexture *t, bool rebind);
+        Deko3DTexelStepMemo texelStepMemo;  // ac1-nx (2026-12-26): bindTextures' (last: the other members stay where they were)
     };
 
     struct Deko3DCommandQueue : RenderCommandQueue {
@@ -1238,6 +1244,9 @@ namespace plume {
     // pgr4-nx (2026-12-10, core 3's host threads; A/B 602): bindTextures asks for each newly bound texture's object (its
     // epochs, which the marking writes) as soon as its handle is known (the stage sets it at each command run).
     void Deko3DSetMarkPrefetch(bool on);
+    // ac1-nx (2026-12-26, ac1_texel_step_memo): bindTextures keeps the texel step sizes it worked out (plume_deko3d_texel_memo.h;
+    // the same sizes). Any thread, at any time.
+    void Deko3DSetTexelStepMemo(bool on);
     // pgr4-nx (2026-12-11, the upscale, renut's banjo_renut_upscale_filter 4): Deko3DCommandList::blitScaled on 'cmd'.
     void Deko3DBlitScaled(RenderCommandList *cmd, const RenderTexture *dst, const RenderTexture *src, uint32_t srcW, uint32_t srcH,
                           uint32_t dstW, uint32_t dstH, bool linear);

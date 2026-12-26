@@ -7,6 +7,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <arm_acle.h>  // ac1-nx (2026-12-26): __pld
 #include <cassert>
 #include <cinttypes>
 #include <cmath>
@@ -929,6 +930,13 @@ namespace plume {
         g_markPrefetch = on;
     }
 
+    static std::atomic<bool> g_texelStepMemo{true};  // ac1-nx (2026-12-26): Deko3DSetTexelStepMemo
+
+    void Deko3DSetTexelStepMemo(bool on) {
+        if (g_texelStepMemo.load(std::memory_order_relaxed) != on)  // (set once a frame: the line stays the recording thread's)
+            g_texelStepMemo.store(on, std::memory_order_relaxed);
+    }
+
     void Deko3DSharedLinesWritten(RenderCommandList *commandList, uint32_t lines) {
         if (commandList)
             static_cast<Deko3DCommandList *>(commandList)->texLinesWritten |= lines;
@@ -999,6 +1007,14 @@ namespace plume {
             markSampled(extraFragTex[k]);
     }
 
+    // ac1-nx (2026-12-26): a function of its own, so that bindTextures keeps its profile.
+    void Deko3DCommandList::texelStep(uint32_t width, uint32_t height, uint32_t code, uint32_t heights, uint32_t out[2]) {
+        if (g_texelStepMemo.load(std::memory_order_relaxed))
+            texelStepMemo.get(Deko3DTexelStepSize, width, height, code, heights, out);
+        else
+            Deko3DTexelStepSize(width, height, code, heights, out);
+    }
+
     void Deko3DCommandList::bindTextures() {
         const Deko3DGraphicsPipeline *p = graphicsPipeline;
         if (!(graphicsUboValid & (1u << SharedUboSlot)))
@@ -1052,8 +1068,13 @@ namespace plume {
                 if (g_markPrefetch && handles[k] != boundTex[st][k] && boundImageSetObj) {
                     const uint32_t id = handles[k] & 0xFFFFFu;
                     if (id < boundImageSetObj->imageTextures.size())
-                        if (const Deko3DTexture *t = boundImageSetObj->imageTextures[id])
+                        if (const Deko3DTexture *t = boundImageSetObj->imageTextures[id]) {
+                            // ac1-nx (2026-12-26): on the next line in one of four objects. (__pld, and first: GCC counts
+                            // __builtin_prefetch as a call that may not return, so one more, or a statement behind it,
+                            // and the function loses its PGO profile.)
+                            __pld(&t->aliasOf);
                             __builtin_prefetch(&t->sampledEpoch, 1);
+                        }
                 }
             }
             // banjo-nx (2026-10-19, GPU, txq): the sizes of the bindings the shader reads from the texture size
@@ -1128,7 +1149,7 @@ namespace plume {
                         dims[0] = boundImageSetObj->imageSizes[id][0];
                         dims[1] = boundImageSetObj->imageSizes[id][1];
                     }
-                    Deko3DTexelStepSize(dims[0], dims[1], (texWords[k] >> 26) & 7u, heights, step);
+                    texelStep(dims[0], dims[1], (texWords[k] >> 26) & 7u, heights, step);
                     uint32_t entry[4];
                     const float fx = float(step[0]), fy = float(step[1]);
                     memcpy(&entry[0], &fx, 4);
@@ -1312,6 +1333,10 @@ namespace plume {
         graphicsBuffersDirty = true;  // banjo-nx (2026-10-23, batch 6): its masks
         if (!p->valid)
             return;
+        // ac1-nx (2026-12-26): the state groups' hashes, read below and in bindVertexInput: past the lines the command stage
+        // asks for ahead (PeekPrefetch), so asked for before the shaders are bound. (__pld: see bindTextures.)
+        __pld(&p->groupHash[0]);
+        __pld(&p->groupHash[8]);
         // banjo-nx (2026-10-27, deko3d recording): the texture bindings' arrays (heap memory) bindTextures reads at
         // the draw, while the shaders and the state groups are bound.
         if (p->boundTextures) {
@@ -1389,7 +1414,7 @@ namespace plume {
                     fetch(&p->depthStencil, size_t(reinterpret_cast<const char *>(&p->attribs[0]) -
                                                    reinterpret_cast<const char *>(&p->depthStencil)));
                 if (differ & 0x100) {
-                    fetch(&p->attribs[0], sizeof(p->attribs) + sizeof(p->attribCount));
+                    fetch(&p->attribs[0], sizeof(p->attribs));
                     fetch(&p->vtxBuffers[0], sizeof(p->vtxBuffers) + sizeof(p->vtxBufferCount));
                 }
             }

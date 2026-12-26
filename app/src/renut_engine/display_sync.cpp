@@ -3,6 +3,7 @@
 // limiter rather than by its vertical blank, whose frames take more than one refresh from release to image.
 #include "renut_engine/frame_cap_grid.h"  // port 741
 #include "renut_engine/display_sync.h"
+#include "renut_engine/limiter_debt_rule.h"  // ac1-nx (2026-12-26)
 #include "renut_engine/present_cadence_rule.h"  // port 957
 
 #include <algorithm>
@@ -61,6 +62,13 @@ REXCVAR_DEFINE_BOOL(banjo_display_sync_image_gaps, true, "Banjo/Enhancements",
                     "banjo_display_sync's [display] line also counts the refreshes between two images the display took: 1, 2, 3 "
                     "and 4 or more (a 30 fps game on 60 Hz: all 2). false: not counted, not shown")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(ac1_display_note_at_queue, 1, "AC1/Diagnostics",
+                     "banjo_display_sync's [display] line, with the presents made by the command stage: 1: each frame is noted where the "
+                     "stage queues its image, with its own fence. 0: as before, noted with the fence of the frame before it, so shown "
+                     "too early in the line's times and counts. banjo_display_phase_auto's phase stays where it is at 1; 2: it follows "
+                     "these frames")
+    .range(0, 2)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 // sa2-nx (2026-10-28, sa2_renut_queue_drain; ketsui-nx's, passed on by futari-nx): display_sync.h. pacman-nx: on by
 // default, the user's call (2026-11-03).
@@ -185,11 +193,14 @@ struct Shown {
   uint64_t present_ns = 0;
   uint64_t input_ns = 0;
   uint64_t anchor = 0;
+  bool moves_phase = true;  // ac1-nx (2026-12-26): ac1_display_note_at_queue
 };
 constexpr uint32_t kShown = 8;
 std::mutex g_mutex;  // g_shown*, g_releases, the sums: a few times a frame
 Shown g_shown[kShown];
 uint32_t g_shown_head = 0, g_shown_count = 0;
+// ac1-nx (2026-12-26), the render thread's: the Swap it presents now, and the last one the command stage notes.
+uint64_t g_presenting = 0, g_noted_by_stage = 0;
 
 struct Sum {
   uint64_t n = 0;
@@ -315,7 +326,8 @@ void PacingPhaseAtRefresh(int ready, uint64_t now) {
 }
 
 // A displayed frame's refresh count from its anchor: the phase's measurement. Requires g_mutex.
-void PhaseFrame(uint32_t refreshes, uint64_t now) {
+// ac1-nx (2026-12-26): without 'moves' its misses are counted for the report and the phase stays.
+void PhaseFrame(uint32_t refreshes, uint64_t now, bool moves) {
   if (!REXCVAR_GET(banjo_display_phase_auto))
     return;
   const uint64_t max = uint64_t(REXCVAR_GET(banjo_display_phase_max_us)) * 1000;
@@ -337,16 +349,18 @@ void PhaseFrame(uint32_t refreshes, uint64_t now) {
     // frames from here make the floor again (a scene that needs a refresh more settles at it).
     ++g_misses;
     ++g_misses_total;
-    const uint64_t back = phase > kPhaseBackNs ? phase - kPhaseBackNs : 0;
-    g_phase.store(back, std::memory_order_relaxed);
-    g_ceiling = back;
-    g_hold_until = now + kHoldNs;
+    if (moves) {
+      const uint64_t back = phase > kPhaseBackNs ? phase - kPhaseBackNs : 0;
+      g_phase.store(back, std::memory_order_relaxed);
+      g_ceiling = back;
+      g_hold_until = now + kHoldNs;
+    }
     g_good = 0;
     g_floor_count = 0;
     g_floor_next = 0;
     return;
   }
-  if (++g_good >= kGoodFrames) {
+  if (moves && ++g_good >= kGoodFrames) {
     g_good = 0;
     const uint64_t up = std::min(phase + kPhaseStepNs, g_ceiling);
     if (up > phase) {
@@ -414,7 +428,7 @@ void AtRefresh(uint64_t now, uint64_t period) {
   if (s.anchor && period) {
     g_release_display.Add(Ms(s.anchor, now));
     const double refreshes = double(now - s.anchor) / double(period);
-    PhaseFrame(uint32_t(std::lround(refreshes)), now);
+    PhaseFrame(uint32_t(std::lround(refreshes)), now, s.moves_phase);
   }
 }
 
@@ -604,7 +618,7 @@ bool NoLateSnapOn() {
 }
 uint64_t LateSnapsAvoided() { return g_late_snaps_avoided.load(std::memory_order_relaxed); }
 
-uint64_t NextRelease(uint64_t now, uint64_t previous, uint64_t frame_ns, bool *anchored) {
+uint64_t NextRelease(uint64_t now, uint64_t previous, uint64_t frame_ns, bool *anchored, uint64_t *debt) {
   *anchored = false;
   if (!g_running.load(std::memory_order_acquire))
     return 0;
@@ -617,8 +631,11 @@ uint64_t NextRelease(uint64_t now, uint64_t previous, uint64_t frame_ns, bool *a
     return 0;  // port 741: the limiter's timer
   const uint64_t frame = refreshes * period;
   // A frame that ended after its time: at once, as the timer did (no waiting for a later refresh: no 20 fps).
-  if (previous && now >= previous + frame)
+  if (previous && now >= previous + frame) {
+    if (debt)
+      *debt = renut::limiter::DebtNs(now - (previous + frame), frame, period);
     return now;
+  }
   // The first refresh plus the phase at or after both now and half a refresh before the frame's time (the previous
   // release was a refresh plus the phase too, or a late one: the grid is found again here).
   const uint64_t phase = g_phase.load(std::memory_order_relaxed);
@@ -756,15 +773,9 @@ void NoteRelease(uint64_t at, bool anchored) {
   r.anchor = anchored ? at - std::min(at, g_phase.load(std::memory_order_relaxed)) : 0;
 }
 
-void NotePresented(uint64_t swap) {
-  if (!g_running.load(std::memory_order_acquire)) {
-    // Port 196: without the display thread (it starts with the frame limiter; Katamari uncapped, the PC) the FPS
-    // counter counts each image presented, since no refresh says which were shown (Ryujinx, 2026-11-20: "0 FPS").
-    RenutCountShownFrame();  // port 258
-    return;
-  }
+namespace {
+void AddShown(uint64_t swap, uint64_t index, bool moves_phase) {
   const uint64_t now = NowNs();
-  const uint64_t index = renut::gpu::Video::PresentCount();
   const uint64_t input = rex::latency::InputTimeOf(swap);
   std::lock_guard lock(g_mutex);
   const Release &r = g_releases[swap % kReleases];
@@ -774,6 +785,7 @@ void NotePresented(uint64_t swap) {
   s.present_ns = now;
   s.input_ns = input;
   s.anchor = r.swap == swap ? r.anchor : 0;
+  s.moves_phase = moves_phase;
   if (g_shown_count == kShown) {  // the display has not taken one for 8 presents: drop the oldest
     g_shown_head = (g_shown_head + 1) % kShown;
     --g_shown_count;
@@ -781,6 +793,34 @@ void NotePresented(uint64_t swap) {
   }
   g_shown[(g_shown_head + g_shown_count) % kShown] = s;
   ++g_shown_count;
+}
+}  // namespace
+
+void NotePresented(uint64_t swap) {
+  if (swap == g_noted_by_stage)
+    return;  // ac1-nx (2026-12-26): the command stage's (SwapForStage)
+  if (!g_running.load(std::memory_order_acquire)) {
+    // Port 196: without the display thread (it starts with the frame limiter; Katamari uncapped, the PC) the FPS
+    // counter counts each image presented, since no refresh says which were shown (Ryujinx, 2026-11-20: "0 FPS").
+    RenutCountShownFrame();  // port 258
+    return;
+  }
+  AddShown(swap, renut::gpu::Video::PresentCount(), true);
+}
+
+void NotePresenting(uint64_t swap) {
+  g_presenting = swap;
+}
+
+uint64_t SwapForStage() {
+  if (!g_running.load(std::memory_order_acquire) || REXCVAR_GET(ac1_display_note_at_queue) == 0)
+    return 0;
+  g_noted_by_stage = g_presenting;
+  return g_presenting;
+}
+
+void NotePresented(uint64_t swap, uint64_t index) {
+  AddShown(swap, index, REXCVAR_GET(ac1_display_note_at_queue) > 1);
 }
 
 std::string Report() {

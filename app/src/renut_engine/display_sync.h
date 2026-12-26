@@ -29,7 +29,9 @@ void Start();
 // The next frame's release for the frame limiter, in std::chrono::steady_clock nanoseconds: the frame now ending at
 // 'now', the previous one released at 'previous' (0: none), 'frame_ns' the limiter's frame time. 0 when the display's
 // refresh is not known (the limiter keeps its own timer then). '*anchored': the release is a refresh plus the phase.
-uint64_t NextRelease(uint64_t now, uint64_t previous, uint64_t frame_ns, bool *anchored);
+// '*debt' (ac1-nx (2026-12-26), ac1_limiter_keep_time 2; may be null), set for a frame that ended after its time: how much earlier than
+// its release the next call's 'previous' is to be (limiter_debt_rule.h).
+uint64_t NextRelease(uint64_t now, uint64_t previous, uint64_t frame_ns, bool *anchored, uint64_t *debt = nullptr);
 
 // The limiter released the game's next frame (its Swap is rex::latency::SwapCount() + 1) at 'at'.
 void NoteRelease(uint64_t at, bool anchored);
@@ -45,8 +47,17 @@ bool HoldPresentAtQueue();
 // The holds so far, their time and the images already late at the present (for the report).
 std::string CadenceReport();
 
-// The renderer presented the image of the guest's 'swap'-th Swap (after Video::Present).
+// The renderer presented the image of the guest's 'swap'-th Swap (the render thread, after Video::Present).
 void NotePresented(uint64_t swap);
+// ac1-nx (2026-12-26, ac1_display_note_at_queue): a present that the command stage makes is not made yet when Video::Present returns, nor
+// is its fence recorded (Video::PresentCount): noted there, each frame was tested by the fence of the frame before it and counted as
+// shown while the GPU still drew it. So the stage's call notes its frame, and the render thread's note above does nothing for it.
+// NotePresenting: the render thread, before Video::Present. SwapForStage: the same thread, as it hands the present to the stage: the
+// Swap to note there, or 0 (then the note above, as before). The second NotePresented: the stage's thread, the image queued;
+// 'index' is the count its fence got.
+void NotePresenting(uint64_t swap);
+uint64_t SwapForStage();
+void NotePresented(uint64_t swap, uint64_t index);
 
 // sa2-nx (2026-10-28, sa2_renut_queue_drain; ketsui-nx's ketsui_renut_queue_drain, passed on by futari-nx): with two
 // swapchain images (pacman_renut_double_buffer) a frame's present waits for the image the display still shows, which it

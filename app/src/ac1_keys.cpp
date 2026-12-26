@@ -20,6 +20,7 @@
 
 #include "profiler/profiler.h"
 #include "renut_engine/display_sync.h"
+#include "renut_engine/limiter_debt_rule.h"  // ac1-nx (2026-12-26)
 #include "renut_engine/limiter_spin.h"  // port 698
 
 // N&B's XAudio natives (its reverb and sample-rate converter at N&B's addresses).
@@ -104,6 +105,13 @@ int BlurFrameCapNow() {
   return setting < 0 ? g_game_interval_fps.load(std::memory_order_relaxed) : setting;
 }
 
+REXCVAR_DEFINE_INT32(ac1_limiter_keep_time, 1, "AC1/Enhancements",
+                     "With a frame cap: the frames after a late one make up its delay (less than a refresh of it), so that the frames "
+                     "take the cap's time on average (renut_engine/limiter_debt_rule.h). 0: it is lost, as before; 1: on the "
+                     "limiter's own timer; 2: on the display's refresh grid too (banjo_display_sync)")
+    .range(0, 2)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
 // Port 742 (blacklight_reswitch; renut_lsfg_low_latency): the rate LSFG holds the game to (30, 25 or 20; 0: none), from
 // lsfg_present.cpp at each frame it shows. A port with a limiter of its own takes this and the line that reads it.
 std::atomic<int> g_renut_lsfg_hold_fps{0};
@@ -160,24 +168,31 @@ void renutFrameLimit() {
         renut::limiter::SpinPause(spin_hint);
     }
   };
+  const int keep_time = REXCVAR_GET(ac1_limiter_keep_time);
+  const uint64_t frame_ns = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(frame).count());
   bool anchored = false;
+  uint64_t debt = 0;  // ac1-nx (2026-12-26): taken off the release the next frame's time counts from
   uint64_t release = banjo::display_sync::NextRelease(
       uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count()), previous_release,
-      uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(frame).count()), &anchored);
+      frame_ns, &anchored, keep_time > 1 ? &debt : nullptr);
   if (release && hold)
     release += kRefreshNs;
   if (release) {
-    previous_release = release;
+    previous_release = release - debt;
     next = clock::time_point(std::chrono::duration_cast<clock::duration>(std::chrono::nanoseconds(release)));
     wait_until(next);
     banjo::display_sync::NoteRelease(release, anchored);
   } else {
     previous_release = 0;
     next += frame;
-    if (next <= now)
-      next = now;  // a slow frame: from the present, no burst to catch up
-    else
+    if (next <= now) {  // a slow frame: at once
+      if (keep_time > 0)
+        debt = renut::limiter::DebtNs(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now - next).count()),
+                                      frame_ns, kRefreshNs);
+      next = now - std::chrono::duration_cast<clock::duration>(std::chrono::nanoseconds(debt));  // no burst to catch up
+    } else {
       wait_until(next);
+    }
   }
   banjo::profiler::RecordLimiterWait(std::chrono::duration<double, std::milli>(clock::now() - wait_start).count());
 }

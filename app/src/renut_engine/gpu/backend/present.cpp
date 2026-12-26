@@ -927,6 +927,7 @@ struct StagePresentArgs {
   std::atomic<bool> *resize_requested;
   plume::RenderCommandFence *fence;  // the frame's (the present fence's copy)
   uint64_t swap;                     // port 957: the guest's Swap ordinal for the cadence hold, 0 none
+  uint64_t note;                     // ac1-nx (2026-12-26): display_sync::SwapForStage
 };
 void StagePresentCall(const void *a);
 uint64_t g_last_present_call = 0;
@@ -981,6 +982,7 @@ struct StageLsfgArgs {
   const DkImage *image;
   plume::RenderCommandFence *fence;
   lsfg_present::FrameImages images;
+  uint64_t note;  // ac1-nx (2026-12-26): display_sync::SwapForStage
 };
 void StageLsfgCall(const void *a);
 void StageLsfgBeforeDrawCall(const void *a) {
@@ -989,7 +991,7 @@ void StageLsfgBeforeDrawCall(const void *a) {
   lsfg_present::BeforeDraw(index);
 }
 
-void PresentGeneratedLocked(VideoState &s, const PresentImage &image) {
+void PresentGeneratedLocked(VideoState &s, const PresentImage &image, bool guest) {
   banjo::renut_gpu::record::WaitStageCall(g_last_present_call);  // the stage's last present or hand-over made
   g_last_present_call = 0;
   const uint32_t out_w = s.swap_chain->getWidth(), out_h = s.swap_chain->getHeight();
@@ -1091,7 +1093,9 @@ void PresentGeneratedLocked(VideoState &s, const PresentImage &image) {
   images.drawn = draw_history ? int(turn) : -1;
   images.kept = keep ? int(2u + turn) : -1;
   if (detail::SubmitWasStaged(submitted)) {
-    StageLsfgArgs args{swap, dk_image, s.fences[submitted].get(), images};
+    StageLsfgArgs args{swap, dk_image, s.fences[submitted].get(), images, 0};
+    if (guest)
+      args.note = banjo::display_sync::SwapForStage();
     g_last_present_call = banjo::renut_gpu::record::StageCall(&StageLsfgCall, &args, sizeof(args));
     banjo::renut_gpu::record::Hand();
     g_present_staged = true;
@@ -1102,7 +1106,8 @@ void PresentGeneratedLocked(VideoState &s, const PresentImage &image) {
 #endif
 
 // Records the back-buffer pass and presents. Caller holds s.mutex.
-void PresentLocked(VideoState &s, const PresentImage *image, uint64_t swap = 0) {  // port 957: swap
+// 'guest' (ac1-nx (2026-12-26)): the image of one of the game's Swaps (Video::Present).
+void PresentLocked(VideoState &s, const PresentImage *image, uint64_t swap = 0, bool guest = false) {  // port 957: swap
   // transformers-nx (transformers_renut_tiled_strips; put back 2026-12-13: the 663-733 merge took the base's present.cpp
   // and lost it): the held strip resolves made before the frame is read, by the capture, the scan-out or LSFG.
   FlushHeldStripsIfAnyLocked();
@@ -1137,7 +1142,7 @@ void PresentLocked(VideoState &s, const PresentImage *image, uint64_t swap = 0) 
   {
     const bool has_image = image && image->texture && image->descriptor != kInvalidDescriptor;
     if (has_image && IsDeko3D() && lsfg_present::Planned(false, s.swap_chain->getTextureCount())) {
-      PresentGeneratedLocked(s, *image);
+      PresentGeneratedLocked(s, *image, guest);
       return;
     }
     if (lsfg_present::Active()) {
@@ -1245,6 +1250,8 @@ void PresentLocked(VideoState &s, const PresentImage *image, uint64_t swap = 0) 
     // banjo-nx (2026-11-21, item 5): the stage presents after its submit; the render thread goes on.
     StagePresentArgs args{s.swap_chain.get(), image_index, 0, present_semaphore, &s.resize_requested,
                           s.fences[submitted].get(), swap};
+    if (guest)
+      args.note = banjo::display_sync::SwapForStage();
     g_last_present_call = banjo::renut_gpu::record::StageCall(&StagePresentCall, &args, sizeof(args));
     banjo::renut_gpu::record::Hand();
     g_present_staged = true;
@@ -1392,8 +1399,8 @@ std::mutex g_present_fence_mutex;
 PresentFence g_present_fences[kPresentFences];
 std::atomic<uint64_t> g_present_count{0};
 
-// The frame just submitted's fence, as Video::Present records it (the display thread's PresentDone).
-void NotePresentFence(plume::RenderCommandFence *fence) {
+// The frame just submitted's fence, as Video::Present records it (the display thread's PresentDone). The count it gets.
+uint64_t NotePresentFence(plume::RenderCommandFence *fence) {
   std::lock_guard fence_lock(g_present_fence_mutex);
   const uint64_t index = g_present_count.load(std::memory_order_relaxed) + 1;
   PresentFence &p = g_present_fences[index % kPresentFences];
@@ -1404,6 +1411,7 @@ void NotePresentFence(plume::RenderCommandFence *fence) {
   (void)fence;
 #endif
   g_present_count.store(index, std::memory_order_release);
+  return index;
 }
 
 #if defined(RENUT_LSFG)
@@ -1413,7 +1421,9 @@ void StageLsfgCall(const void *a) {
   StageLsfgArgs args;
   std::memcpy(&args, a, sizeof(args));
   lsfg_present::SubmitFrame(args.swap_chain, *args.image, args.images);
-  NotePresentFence(args.fence);
+  const uint64_t index = NotePresentFence(args.fence);
+  if (args.note)
+    banjo::display_sync::NotePresented(args.note, index);
 }
 #endif
 
@@ -1426,7 +1436,9 @@ void StagePresentCall(const void *a) {
     banjo::display_sync::HoldPresentForCadence(args.swap);  // port 957
   if (!args.swap_chain->present(args.image_index, waits, 1))
     args.resize_requested->store(true, std::memory_order_release);
-  NotePresentFence(args.fence);
+  const uint64_t index = NotePresentFence(args.fence);
+  if (args.note)
+    banjo::display_sync::NotePresented(args.note, index);
 }
 } // namespace
 
@@ -1508,7 +1520,7 @@ void Video::Present(const PresentImage *image, uint64_t swap) {
   std::lock_guard lock(s.mutex);
   if (!s.host_ready || s.shutting_down.load(std::memory_order_acquire))
     return;
-  PresentLocked(s, image, swap);
+  PresentLocked(s, image, swap, true);
   s.last_guest_present_ms.store(NowMs(), std::memory_order_release);
   detail::LatencyTrimLocked(s);  // banjo-nx (2026-10-20, input latency, banjo_deko3d_latency_trim)
   // The frame just submitted: the slot before the one SubmitAndAdvance moved to. (The stage's present records it

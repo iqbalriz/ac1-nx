@@ -90,6 +90,10 @@ REXCVAR_DEFINE_BOOL(renut_report_pacing_only, false, "Banjo/Renut",
                     "(measure pacing with log_level \"warn\" and nothing else logged or built: the full report costs about 95 ms "
                     "on the game thread). false: the full report, as before")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_BOOL(ac1_texel_step_memo, true, "AC1/Enhancements",
+                    "deko3d: the texel step sizes of scaled textures are remembered, not worked out again at every draw (the same "
+                    "sizes; about 0.7 ms a frame of the command stage below full resolution). false: as before")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 REXCVAR_DEFINE_INT32(prototype_report_seconds, 10, "Banjo/Renut",
                      "Ports 681 and 744 (prototype-nx): seconds between the renderer's reports in the log (the [renut] "
                      "N s lines and the ones with them; built on the game thread), 10 at least. 10: as before; 0: none, "
@@ -1934,6 +1938,9 @@ bool S4CaptureFrameBoundaryLocked();  // S4ep2-XBLA-nx (s4ep2_frame_capture): re
 namespace banjo::renut_gpu {
 
 void StatsGameFrame() {
+#if defined(PLUME_DEKO3D)
+  plume::Deko3DSetTexelStepMemo(REXCVAR_GET(ac1_texel_step_memo));  // (here: once a game frame, for a hot key)
+#endif
   const auto now = std::chrono::steady_clock::now();
   std::lock_guard lock(g_stats.mutex);
   if (g_stats.start == std::chrono::steady_clock::time_point{}) {
@@ -2009,6 +2016,8 @@ void StatsGameFrame() {
     REXLOG_WARN("[renut] {}", renut::frame_stats::PacingReport());
     if (const std::string display = banjo::display_sync::Report(); !display.empty())
       REXLOG_WARN("[display] {}", display);
+    if (const std::string cadence = banjo::display_sync::CadenceReport(); !cadence.empty())  // ac1-nx (2026-12-26)
+      REXLOG_WARN("[display] {}", cadence);
     g_stats.last_report = now;
     return;
   }
