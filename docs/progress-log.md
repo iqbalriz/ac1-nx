@@ -376,7 +376,7 @@
   - The whole crowd now stands above 30 without anything left out but the far shadows and the hidden test in turns. Those four switches give 2 to 4 ms of it; the rest
     comes from the generated code, the natives, the number modes, the prefetch rules, the settings of ac1_run6.toml.
   - Late frames, the same part of both walks (town 290 to 560 s): over 40 ms 3.5 % (test K 5.5), over 50 ms 0.27 % (0.36). All of this walk, 720 s: 4.4 % and 0.23 %.
-  - Four frames of 87 to 130 ms in the walk are loading: the task threads wait, "Loading" unpacks (sub_829D5FF8, 13 of 18 running samples of all late frames),
+  - Four frames of 87 to 130 ms in the walk. Two of them (87 and 124 ms) fell into the recorded part; the 124 ms one is loading: the task threads wait, "Loading" unpacks (sub_829D5FF8, 13 of 18 running samples of all late frames),
     "Gear::AsynchDev" reads the card (`out/play/hitchsym.py`, `hitchload.py`).
   - Images held 1 / 2 / 3 refreshes by the log's count: 8.3 / 83.1 / 8.5 % (test K 6.4 / 82.8 / 10.7). That count is off by a frame (it tests the fence of the frame
     before), so it says little about the screen: to be repaired first.
