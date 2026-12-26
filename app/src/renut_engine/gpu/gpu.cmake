@@ -276,6 +276,7 @@ function(renut_gpu_setup TARGET)
         ${RENUT_GPU_DIR}/backend/video.cpp
         # The guest D3D runtime, native, and its hooks.
         ${RENUT_GPU_DIR}/d3d/d3d_native_state.cpp
+        ${RENUT_GPU_DIR}/d3d/ac1_sampler_native.cpp  # ac1-nx (2026-12-26): sampler states and the state reset in one pass
         ${RENUT_GPU_DIR}/d3d/hooks/device.cpp
         ${RENUT_GPU_DIR}/d3d/hooks/draw.cpp
         ${RENUT_GPU_DIR}/d3d/hooks/resource.cpp

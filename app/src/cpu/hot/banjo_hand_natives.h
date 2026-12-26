@@ -89,7 +89,12 @@ enum : uint32_t {
   kResample = 7,  // ac1-nx: ac1_hand_resample.h
   kXMemCpy = 8,   // ac1-nx: ac1_hand_xmemcpy.h
   kVisible = 9,   // ac1-nx: ac1_hand_visible.h
-  kNatives = 10
+  kCapsule = 10,  // ac1-nx: ac1_hand_capsule.h
+  kSampler = 11,  // ac1-nx: ac1_hand_sampler.h
+  kReset = 12,    // ac1-nx: ac1_hand_reset.h
+  kPhysics = 13,  // ac1-nx: ac1_hand_physics.h
+  kAnim = 14,     // ac1-nx: ac1_hand_anim.h
+  kNatives = 15
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -887,5 +892,21 @@ template <class S>
 #include "cpu/hot/ac1_hand_visible.h"
 // ac1-nx (2026-12-25): a drawing's shader constants (their switch is kConstants, banjo_hand_constants).
 #include "cpu/hot/ac1_hand_constants.h"
+// ac1-nx (2026-12-26): the physics' test of a capsule against a triangle, the rest of the triangle meshes, a drawing's samplers and the
+// state reset of a drawing job.
+#if __has_include("cpu/hot/ac1_hand_capsule.h")
+#include "cpu/hot/ac1_hand_capsule.h"
+#endif
+#if __has_include("cpu/hot/ac1_hand_physics.h")
+#include "cpu/hot/ac1_hand_physics.h"
+#endif
+#if __has_include("cpu/hot/ac1_hand_sampler.h")
+#include "cpu/hot/ac1_hand_sampler.h"
+#endif
+#if __has_include("cpu/hot/ac1_hand_reset.h")
+#include "cpu/hot/ac1_hand_reset.h"
+#endif
+// ac1-nx (2026-12-26): a person's pose from an animation.
+#include "cpu/hot/ac1_hand_anim.h"
 
 }  // namespace banjo::hand

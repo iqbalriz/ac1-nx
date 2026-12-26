@@ -316,6 +316,26 @@ REXCVAR_DEFINE_BOOL(ac1_hand_visible, true, "AC1/Enhancements",
                     "Hand-written native of the scene's visibility test (sub_827D81C8: an object's box against the view's "
                     "planes and the shadow maps', four planes at once): the same answers (tools/tests/ac1_visible_native)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_capsule, true, "AC1/Enhancements",
+                    "Hand-written native of the physics' test of a capsule (a person) against a triangle of the town "
+                    "(sub_82A0E8E8): the same contact points (tools/tests/ac1_capsule_native)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_physics, true, "AC1/Enhancements",
+                    "Hand-written natives of the physics' walk through the town's triangle meshes: the same results "
+                    "(tools/tests/ac1_physics_native)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_sampler, true, "AC1/Enhancements",
+                    "Hand-written natives of the loops that give a drawing's textures their default sampler states "
+                    "(sub_82137188, sub_827E05D8): the same device words (tools/tests/ac1_sampler_native)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_reset, true, "AC1/Enhancements",
+                    "Hand-written native of the state reset at the start of a drawing job (sub_821334D0): the same device "
+                    "words (tools/tests/ac1_sampler_native)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_anim, true, "AC1/Enhancements",
+                    "Hand-written native of a person's pose from an animation (sub_8238D778 with its track readers), four and "
+                    "eight tracks at once: the same pose (tools/tests/ac1_anim_native)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 
 // Port 438 (2026-11-30; Theft4-NX's theft4_merged_loads_verify, its U31 c2a5bf5): the PC test of the copies' merged
@@ -376,11 +396,15 @@ uint8_t g_state[kNatives] = {};
 namespace {
 constexpr const char* kNames[kNatives] = {"memcpy", "memset", "constant writers", "state flush writers",
                                           "XAudio voice filter", "XAudio channel mix", "XAudio reverb",
-                                          "XAudio sample-rate converter", "XMemCpy", "visibility test"};
+                                          "XAudio sample-rate converter", "XMemCpy", "visibility test",
+                                          "capsule against triangle", "default samplers", "drawing job's state reset",
+                                          "triangle mesh physics", "pose from an animation"};
 constexpr const char* kKeys[kNatives] = {"banjo_hand_memcpy", "banjo_hand_memset", "banjo_hand_constants",
                                          "banjo_hand_state_flush", "banjo_hand_audio_filter",
                                          "banjo_hand_xaudio_mix", "ac1_hand_reverb", "ac1_hand_resample",
-                                         "ac1_hand_xmemcpy", "ac1_hand_visible"};
+                                         "ac1_hand_xmemcpy", "ac1_hand_visible", "ac1_hand_capsule",
+                                         "ac1_hand_sampler", "ac1_hand_reset", "ac1_hand_physics",
+                                         "ac1_hand_anim"};
 bool Own(uint32_t which) {
   return which == kMemcpy           ? bool(REXCVAR_GET(banjo_hand_memcpy))
          : which == kMemset         ? bool(REXCVAR_GET(banjo_hand_memset))
@@ -391,6 +415,11 @@ bool Own(uint32_t which) {
          : which == kResample       ? bool(REXCVAR_GET(ac1_hand_resample))
          : which == kXMemCpy        ? bool(REXCVAR_GET(ac1_hand_xmemcpy))
          : which == kVisible        ? bool(REXCVAR_GET(ac1_hand_visible))
+         : which == kCapsule        ? bool(REXCVAR_GET(ac1_hand_capsule))
+         : which == kSampler        ? bool(REXCVAR_GET(ac1_hand_sampler))
+         : which == kReset          ? bool(REXCVAR_GET(ac1_hand_reset))
+         : which == kPhysics        ? bool(REXCVAR_GET(ac1_hand_physics))
+         : which == kAnim           ? bool(REXCVAR_GET(ac1_hand_anim))
                                     : bool(REXCVAR_GET(banjo_hand_xaudio_mix));
 }
 // banjo_hot_count: calls by size, bucket 0 = size 0, bucket k = sizes [2^(k-1), 2^k).

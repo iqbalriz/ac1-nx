@@ -30,3 +30,14 @@
 # ac1-nx (2026-12-25): a drawing's shader constants (1.1 % of all processor time in the town). tools/tests/ac1_constants_native.
 821368B0 inexact   # vertex constants: compared with the state block's copy, what differs into both (ac1_hand_constants.h)
 82136770 inexact   # pixel constants, the same
+# ac1-nx (2026-12-26): physics (Havok: a capsule against the world's meshes), animation tracks, sampler states. Bit for bit the
+# game's own code on made-up data, on the PC and in the console's code: tools/tests/ac1_{capsule,physics,anim,sampler}_native.
+82A0E8E8 inexact   # the nearest points of a capsule and a triangle (ac1_hand_capsule.h)
+82A01780 inexact   # the walk of a mesh's tree (ac1_hand_physics.h)
+82A2ED48 inexact calls=82A0E8E8,8226F8E0   # a capsule against the triangles found
+82A1E5A8 inexact calls=82A0E8E8,8226F8E0   # the same along a path
+82A1E820 inexact   # the mesh's box and the tree's walk
+8238D778 inexact   # an animation's tracks at a time, with its sixteen readers (ac1_hand_anim.h)
+82137188 inexact   # a texture stage's sampler states (ac1_hand_sampler.h)
+827E05D8 inexact   # the loop over them
+821334D0 inexact   # D3D's state block set back (ac1_hand_reset.h)
