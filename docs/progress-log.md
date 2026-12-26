@@ -338,3 +338,10 @@
   - The game reads the clock itself; the timer that copied it 1,000 times a second now runs 20 times.
   - Pacing: a late frame's delay is made up in the next ones (`ac1_limiter_keep_time`).
   - Not yet run on the console: no speed is known.
+- 2026-12-26, 13:45: third round generated and built for the PC (1,084 copies, 7,993 functions; 9 natives with hooks of their own, 66 prefetch rules). Checks, each
+  a 210 s walk through the town:
+  - every copy against the game's code: 324 M calls, differences only in the functions known for it (docs above; fewer than in round 2).
+  - registers a copy leaves dead overwritten: one new line, sub_82386B78, f0. Looked at: f0 is loaded again after the inner call or not read at all; the
+    overwriting itself made the difference. On the keep list of that check from now on.
+  - everything on, 108 people, the marks checked at every op (`banjo_renut_tags_check` 1) with the narrowed tags of this game: 556,828 whole checks, 0
+    changes without a mark; no error.
