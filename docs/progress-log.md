@@ -393,3 +393,6 @@
   - **The settings of tests 5 and 6 are the console's own now** (`app/ac1_switch_defaults.toml`): the exact ones (display sync, no warm helper, narrowed marks, joined clears) and the ones that change the picture
     (the crowd by the frame rate, 576 lines handheld, far shadows and the hidden test every third frame). The cap stays "60" until the user decides.
   - Left out: gpu-1 (0.3 ms at 576 lines for a delicate proof), rec-7 (0.05 to 0.2 ms; a fault in its memory order could not be seen on the PC).
+  - PC checks of the fourth generation (`out/play/checks4.sh`): 177.9 million calls of 1,057 copies compared with the original code, one difference, harmless (0x82182AA0's v0: the last 16 bytes its memory copy
+    0x82130C60 loaded, of which those past the end are another's; none of its five callers reads v0); registers left dead overwritten: nothing; everything on with 102 people and every mark checked: nothing.
+  - Of the glow's nine read-backs a frame three are written now. `ac1_ui_depth_clear` does nothing on the PC (no picture below 720 lines there): to be seen in the emulator.
