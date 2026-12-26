@@ -108,6 +108,7 @@ REXCVAR_DEFINE_STRING(renut_resolution, "720p", "Nuts&Bolts/Graphics",
 
 // ssasr-nx (2026-11-26, batch 4 #17): CaptureStackHeaders latches it (banjo_renut_tuning.cpp defines it).
 REXCVAR_DECLARE(bool, blur_renut_stack_surface_headers);  // banjo_renut_tuning.cpp
+REXCVAR_DECLARE(int32_t, sasrt_target_block_cache_mb);    // sasrt_gpu_round.cpp
 
 // Port 429 (Theft4-NX's U18 MAX): a surface rebound with another RB_COLOR_INFO raises the surface epoch.
 REXCVAR_DEFINE_BOOL(renut_color_info_epoch, true, "Renut",
@@ -613,6 +614,17 @@ REXCVAR_DEFINE_BOOL(renut_dynamic_keep_sets, true, "Renut",
                     "6) while memory is not low, as the 3D's own set is, instead of releasing a set 8 frames after the "
                     "height moves on (each return then made it again on the render thread). false: as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// ac1-nx (2026-12-26): in Assassin's Creed the key above finds no set to keep: the scale is part of a target's key, so a
+// step leaves the last height's targets to the sweep of the unused ones (kUnusedTargetMs). Making the images again does
+// not show; making their memory does, 4-9 ms for a large block on the render thread: two visits to 720 lines in a walk
+// were frames of 65-75 ms, the 160 MB of kept blocks having dropped that set. So the memory is what stays, more of it
+// while a range acts (a height's set: 59 MB at 576 lines, 77 at 648, 86 at 720). The way out is the cache's own: the
+// governor empties it at its low mark, plume when a block cannot be made.
+REXCVAR_DEFINE_INT32(renut_dynamic_block_cache_mb, 256, "Renut",
+                     "banjo_renut_dynamic_resolution: while it acts and memory is not low, this many MB of emptied "
+                     "render-target memory blocks are kept, if that is more than sasrt_target_block_cache_mb: a step to "
+                     "a height used before makes no new ones on the render thread (4-9 ms for a large one). 0: as before")
+    .range(0, 1024);
 
 // sasrt-nx 1.0.1 (2026-11-24): see the dynamic resolution's start in the latch below. Off in the base (on in SASRT,
 // where it does nothing now: SASRT 1.0.1's docked range ends at 720, where the climb starts anyway).
@@ -1079,6 +1091,13 @@ void LatchResolutionScaleLocked() {
                 critical ? "critical: dynamic resolution steps down, the stream cache at 48 MB"
                 : low    ? "low: no dynamic resolution step up, the stream cache at 96 MB, idle targets after 60 frames"
                          : "enough again");
+  }
+  // ac1-nx (2026-12-26): renut_dynamic_block_cache_mb; after the governor, whose low look has just emptied the cache.
+  static const int32_t cache_mb = REXCVAR_GET(sasrt_target_block_cache_mb);
+  if (cache_mb > 0) {
+    const bool more = g_dynamic_active.load(std::memory_order_relaxed) > 0 && !banjo::renut_gpu::MemoryLow();
+    plume::Deko3DSetTargetBlockCacheMb(
+        uint32_t(more ? std::max(cache_mb, REXCVAR_GET(renut_dynamic_block_cache_mb)) : cache_mb));
   }
 #endif
   RetireIdleTargetsLocked();

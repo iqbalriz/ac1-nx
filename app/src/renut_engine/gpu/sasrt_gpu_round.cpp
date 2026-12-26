@@ -451,7 +451,7 @@ REXCVAR_DEFINE_BOOL(blur_renut_image_spare_chunk, true, "SASRT/GPU",
 // sasrt-nx (2026-11-09; port 58): plume_deko3d.h, Deko3DSetDedicatedTargets.
 // sasrt-nx (2026-11-11, port 79; the stutter hunt, run slow2: 55 of the race's 60 frames over 60 ms followed a dynamic-resolution
 // step, each step ~33 dedicated blocks made in one frame and the old ones destroyed two frames later). plume_deko3d.h,
-// Deko3DSetTargetBlockCacheMb.
+// Deko3DSetTargetBlockCacheMb. ac1-nx (2026-12-26): more while dynamic resolution acts (renut_dynamic_block_cache_mb).
 REXCVAR_DEFINE_INT32(sasrt_target_block_cache_mb, 160, "SASRT/GPU",
                      "MB of emptied render-target memory blocks kept for the next targets (a resolution step's new set "
                      "takes the last set's blocks instead of making ~33 new ones in one frame); given back at the memory "
