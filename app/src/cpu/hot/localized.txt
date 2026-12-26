@@ -17,3 +17,13 @@
 # ac1-nx (2026-12-25): the hooks of the shader constants' uploads (hand.txt).
 821368B0 A drawing's vertex shader constants (hand-written native)
 82136770 A drawing's pixel shader constants (hand-written native)
+# ac1-nx (2026-12-26): the hooks of the physics', the animation's and the state setters' natives (hand.txt).
+82A0E8E8 The nearest points of a capsule and a triangle (hand-written native)
+82A01780 The walk of a mesh's tree (hand-written native)
+82A2ED48 A capsule against the triangles found (hand-written native)
+82A1E5A8 A capsule against the triangles along a path (hand-written native)
+82A1E820 A mesh's box and its tree's walk (hand-written native)
+8238D778 An animation's tracks at a time (hand-written native)
+82137188 A texture stage's sampler states (hand-written native)
+827E05D8 The loop over the texture stages (hand-written native)
+821334D0 D3D's state block set back (hand-written native)
