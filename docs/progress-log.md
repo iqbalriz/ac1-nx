@@ -399,3 +399,21 @@
   - Trained again in the emulator (`out/emu26.sh`, 960 s, 54 and 102 people; profile `train_emu26`), final build 6e6ba4c9 for the emulator: no function without its counts, fixed_ctx_check 0 / 0. Its check
     (`out/emu25.sh`, 650 s at 576 lines, whole crowd, cap 30): no crash, no gap in the sound, `ac1_even_images` on and off (29.5 and 29.0 fps there), the fast draws' check without a differing key (its own
     count now), `ac1_ui_depth_clear` at work in every frame with a HUD, the HUD's pictures the same with it and without.
+- 2026-12-27, 02:19 to 02:37: console test 7 (NRO e127f0d5 = test M, `console_test1/ac1_run7.toml`, 576 lines handheld, normal clocks; data in `console_test1/run7`). No crash, no new
+  warning or error, no gap in the sound.
+
+  | town s | what | fps (test 6) | frame time half / 95 % | CPU ms a frame (test 6) | render thread | GPU |
+  |---|---|---|---|---|---|---|
+  | 60-90 | 54 people | 40.2 (39.7) | 24.8 / 27.4 | 84 (83) | 17.2 (17.6) | 24.9 (25.2) |
+  | 120-150 | 105 people | 33.4 (31.2, 31.7) | 29.9 / 33.3 | 106 (108 to 111) | 18.7 (19.4 to 19.7) | 26.4 (27) |
+  | 160-1005 | walking, cap 30, crowd by the frame rate (41 to 100 %, 83 people on average, up to 136) | 29.87 (29.98, another way, 71 people) | 33.3 / 35 to 40 | 66 to 86 | 6 to 21 | 13 to 33 |
+
+  - **Even images** (`ac1_even_images`, two minutes on, two off, seven times): images on the screen for 1 / 2 / 3 / 4+ refreshes: 0.5 / 98.1 / 1.2 / 0.2 % with it, 7.7 / 84.0 / 8.1 / 0.2 % without
+    (12,537 and 8,971 images). From the pad to the picture 61 against 53 ms. No image was lost. The one worse phase (94.5 %) is the way into a new district. Script: `out/play/images7.py`.
+  - Late frames in the walk: over 40 ms 4.6 %, over 50 ms 0.43 % (test 6: 4.2, 0.23), 16 over 84 ms (test 6: 4). The user went into new districts: 114 MB read in one span of 15 s (most in test 6: 74).
+    What the long ones are (`out/play/hitchlog.py`): the autosave (62 to 100 ms each time, three times), shader variants built while playing (54 of them, up to half a core for ten seconds, one
+    draw waited 108 ms; the console's own first visit, a release brings them along), and loading: 160, 108, 86, 106 and 92 ms in two seconds at town 696 to 699 s, singles of 60 to 110 ms elsewhere.
+  - Windows of ten seconds under 29 fps: three of 85 (28.7, 27.3, 26.7), all three loading.
+  - "Main XThread" sleeps for the whole session: the game's main loop is a task and runs on the TaskThreads. What it waits for in a loading hitch is therefore not known yet (test 6's
+    reading "the main thread waits for Loading" came from that thread). `sample=240` in the schedule means 240 s of sampling, so the walk after town 390 s has no samples.
+  - The unpacker by hand: too few samples to say (the Loading thread took 17.1 ms of processor for each MB read, 18.9 in test 6, 16.1 in test 5; other ways, other data).
