@@ -464,3 +464,7 @@
   measured on the PC: a save that starts there, the player put at the developers' named points, one turn of the camera at each ("The cities, the save and the
   archives" in ac1-notes.md). All three start, load and look right; the way through a gate into the Kingdom works too. Draws a frame with 108 people, 720 lines, everything drawn every
   frame (Masyaf's test spot: 4,205 to 4,278): Damascus 1,530 to 3,730; Acre 2,860 to 3,890; Jerusalem 2,910 to 4,730.
+- 2026-12-27, 06:28 on: every copy against the original code while playing in the big cities (`out/play/cityone.sh`). Jerusalem 276 M calls, Damascus 286 M: two functions
+  differed, neither a fault of its copy. 82290460 (a passer-by's way on at a junction; in all three cities, both ways round) draws from the game's one random number
+  ([82CB83B8] + 4, in 82290678 and 8228FEE8), which other threads draw from between the two passes. 82719920 returns nothing: what differed is what 82B69270 (integer to
+  double) leaves in r3, and its one caller, 827198B0, does not read it. Both are on the check's keep list now.
