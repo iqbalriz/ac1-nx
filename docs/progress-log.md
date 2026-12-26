@@ -364,3 +364,19 @@
     a limit of their own for differing keys.
   - The emulator's sound file was all zeros in these two runs, while the game's own counters (rex_profile.log, "maximum peak") show normal sound: the emulator's side. Look
     at the counters first.
+- 2026-12-26, 17:41 to 17:58: console test 6 (NRO f6abb3c0 = test L, `console_test1/ac1_run6.toml`, 576 lines handheld, normal clocks; data in `console_test1/run6`). No crash, no new error.
+
+  | town s | what | fps (test K) | frame time half / 95 % | CPU ms a frame (test K) | render thread | GPU |
+  |---|---|---|---|---|---|---|
+  | 60-136 | 54 people | 39.7 (34.1 to 34.8) | 25.1 / 28 | 83 (97) | 17.6 | 25.2 |
+  | 165-190, 220-244 | 104 to 106 people | 31.2, 31.7 (27.4) | 32 / 35 | 108 (124) | 19.4 | 27 |
+  | 193-217, 247-271 | the same, `ac1_record_lean`, `ac1_render_keeps`, `ac1_bones_native`, `ac1_query_direct` off | 31.3, 30.7 | 32.3 / 36 | 110 to 112 | 21 | 26.7 |
+  | 275-950 | walking, cap 30, crowd by the frame rate (41 to 102 people; the size rose to 93 %, to 100 % after it) | 29.9 to 30.0 | 33.3 / 36 to 38 | 76 to 81 | 12 to 13 | 24 to 26 |
+
+  - The whole crowd now stands above 30 without anything left out but the far shadows and the hidden test in turns. Those four switches give 2 to 4 ms of it; the rest
+    comes from the generated code, the natives, the number modes, the prefetch rules, the settings of ac1_run6.toml.
+  - Late frames, the same part of both walks (town 290 to 560 s): over 40 ms 3.5 % (test K 5.5), over 50 ms 0.27 % (0.36). All of this walk, 720 s: 4.4 % and 0.23 %.
+  - Four frames of 87 to 130 ms in the walk are loading: the task threads wait, "Loading" unpacks (sub_829D5FF8, 13 of 18 running samples of all late frames),
+    "Gear::AsynchDev" reads the card (`out/play/hitchsym.py`, `hitchload.py`).
+  - Images held 1 / 2 / 3 refreshes by the log's count: 8.3 / 83.1 / 8.5 % (test K 6.4 / 82.8 / 10.7). That count is off by a frame (it tests the fence of the frame
+    before), so it says little about the screen: to be repaired first.
