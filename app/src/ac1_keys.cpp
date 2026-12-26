@@ -139,6 +139,7 @@ void renutFrameLimit() {
   // Port 742: LSFG's 25 x2 / 20 x2, the game at that rate at most (a lower cap stays).
   if (const int held = g_renut_lsfg_hold_fps.load(std::memory_order_relaxed); held > 0 && (fps <= 0 || fps > held))
     fps = held;
+  banjo::display_sync::HoldImages(fps == 30 && g_renut_lsfg_hold_fps.load(std::memory_order_relaxed) <= 0);  // ac1-nx (2026-12-26)
   // pacman-nx (2026-11-03, pacman_vblank_display_sync, futari-nx's): with no frame cap the display's refresh starts the
   // game's next frame (display_sync.h). The game's speed follows its frames.
   if (fps <= 0) {

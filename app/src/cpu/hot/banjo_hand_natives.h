@@ -94,7 +94,8 @@ enum : uint32_t {
   kReset = 12,    // ac1-nx: ac1_hand_reset.h
   kPhysics = 13,  // ac1-nx: ac1_hand_physics.h
   kAnim = 14,     // ac1-nx: ac1_hand_anim.h
-  kNatives = 15
+  kLzx = 15,      // ac1-nx: ac1_hand_lzx.h
+  kNatives = 16
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -908,5 +909,7 @@ template <class S>
 #endif
 // ac1-nx (2026-12-26): a person's pose from an animation.
 #include "cpu/hot/ac1_hand_anim.h"
+// ac1-nx (2026-12-26): the unpacker's two loops.
+#include "cpu/hot/ac1_hand_lzx.h"
 
 }  // namespace banjo::hand

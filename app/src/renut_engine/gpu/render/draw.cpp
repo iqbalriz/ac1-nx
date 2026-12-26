@@ -20247,7 +20247,10 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
     std::memcpy(key.sasrt_words, spec_words.w, sizeof(spec_words.w));  // sasrt-nx (2026-11-08, the third round)
     plume::RenderPipeline *made = GetPipelineLocked(key, {host_vs, draw_host_ps, &declaration->layout});
     if (std::memcmp(&key, f.kp, sizeof(key)) != 0 || made != f.pipeline) {
-      static uint32_t logged = 0;
+      // ac1-nx (2026-12-26): two counts. The same key with another pipeline is the generic one a draw takes while a worker builds its
+      // specialised one (bursts of them in the town used up the 32 lines, and nothing said whether a key differed after that).
+      static uint32_t logged_key = 0, logged_same = 0;
+      uint32_t &logged = std::memcmp(&key, f.kp, sizeof(key)) != 0 ? logged_key : logged_same;
       if (logged++ < 32) {
         // Port 434 (2026-11-30; Theft4-NX's U18 MAX): where the keys differ (the first byte; the reserved word: the
         // targets' gamma and bias bits, the clip bit), 32 lines instead of 8.

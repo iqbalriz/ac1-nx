@@ -41,3 +41,7 @@
 82137188 inexact   # a texture stage's sampler states (ac1_hand_sampler.h)
 827E05D8 inexact   # the loop over them
 821334D0 inexact   # D3D's state block set back (ac1_hand_reset.h)
+# ac1-nx (2026-12-26): the unpacking of what the game loads (the long frames of the walk through the town: 13 of 18 samples of the
+# loading thread). Bit for bit the game's own code on its own archives, whole and damaged: tools/tests/ac1_lzx_native.
+829D85E0 inexact   # XMemDecompress's LZX, a verbatim block (ac1_hand_lzx.h)
+829D8D50 inexact   # the same with aligned offsets

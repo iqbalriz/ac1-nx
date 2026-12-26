@@ -3,6 +3,7 @@
 // limiter rather than by its vertical blank, whose frames take more than one refresh from release to image.
 #include "renut_engine/frame_cap_grid.h"  // port 741
 #include "renut_engine/display_sync.h"
+#include "renut_engine/image_hold_rule.h"    // ac1-nx (2026-12-26)
 #include "renut_engine/limiter_debt_rule.h"  // ac1-nx (2026-12-26)
 #include "renut_engine/present_cadence_rule.h"  // port 957
 
@@ -29,6 +30,7 @@
 
 #if REX_PLATFORM_SWITCH
 #include <switch.h>  // viGetDisplayVsyncEvent
+extern "C" void RexSwitchPerfIntervalSwap(unsigned vblanks);  // sdk/src/ui/switch_perf.cpp
 #endif
 
 // Port 258 (sasrt-nx's sync note, 2026-11-22): the FPS overlay's "Shown" counter (port 196) through a function, so a port
@@ -68,6 +70,11 @@ REXCVAR_DEFINE_INT32(ac1_display_note_at_queue, 1, "AC1/Diagnostics",
                      "too early in the line's times and counts. banjo_display_phase_auto's phase stays where it is at 1; 2: it follows "
                      "these frames")
     .range(0, 2)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_BOOL(ac1_even_images, false, "AC1/Enhancements",
+                    "With a frame cap of 30 on the 60 Hz display (the Switch): the display shows every image for two refreshes at least, so "
+                    "that one finished just after a refresh is not followed by one shown for a single refresh. Even steps, for up to "
+                    "16.7 ms more from input to display (renut_engine/image_hold_rule.h)")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 // sa2-nx (2026-10-28, sa2_renut_queue_drain; ketsui-nx's, passed on by futari-nx): display_sync.h. pacman-nx: on by
@@ -194,6 +201,7 @@ struct Shown {
   uint64_t input_ns = 0;
   uint64_t anchor = 0;
   bool moves_phase = true;  // ac1-nx (2026-12-26): ac1_display_note_at_queue
+  uint32_t hold = 1;        // ac1-nx (2026-12-26): ac1_even_images, the refreshes it stays at least
 };
 constexpr uint32_t kShown = 8;
 std::mutex g_mutex;  // g_shown*, g_releases, the sums: a few times a frame
@@ -219,6 +227,11 @@ uint64_t g_refreshes_with_image = 0;
 // (banjo_display_sync_image_gaps). The previous image's refresh stays across a report, so a long gap that spans two reports is counted once.
 uint64_t g_previous_image_refresh = 0;
 uint64_t g_image_gaps[4] = {};
+// ac1-nx (2026-12-26, ac1_even_images): the refreshes each image queued from now on stays at least (HoldImages, the frame limiter's),
+// the rule over the display's refreshes and the present after which one image is let through sooner (both under g_mutex).
+std::atomic<uint32_t> g_image_hold{1};
+ImageHold g_hold_rule;
+uint64_t g_catch_up_after = 0;
 // Diagnostics (2026-10-19, emulator runs 65 and 67 stalled with the display's refresh followed): the slowest fence test
 // and the longest release wait asked for since the last report.
 std::atomic<uint64_t> g_fence_test_max_ns{0}, g_release_wait_max_ns{0}, g_release_clamped{0};
@@ -383,6 +396,7 @@ void AtRefresh(uint64_t now, uint64_t period) {
       indices[count++] = g_shown[(g_shown_head + k) % kShown].present_index;
   }
   uint64_t done_index = 0;
+  uint32_t finished = 0;
   for (uint32_t k = 0; k < count; ++k) {
     // -1 (unknown): too old to matter, or no fences (not the deko3d back end): taken as done.
     const uint64_t t0 = NowNs();
@@ -393,6 +407,22 @@ void AtRefresh(uint64_t now, uint64_t period) {
     if (done == 0)
       break;  // in order on one queue: the later ones are not done either
     done_index = indices[k];
+    ++finished;
+  }
+  // ac1-nx (2026-12-26, ac1_even_images): the display takes the images in their order, each after the one before had its refreshes.
+  const bool held = g_image_hold.load(std::memory_order_relaxed) > 1;
+  if (held) {
+    std::lock_guard lock(g_mutex);
+    const uint32_t hold = g_shown_count ? g_shown[g_shown_head].hold : 1;
+    if (!g_hold_rule.Refresh(std::min(finished, g_shown_count), hold))
+      return;
+    done_index = g_shown[g_shown_head].present_index;
+#if REX_PLATFORM_SWITCH
+    if (g_hold_rule.CatchUp()) {
+      g_catch_up_after = renut::gpu::Video::PresentCount() + 1;
+      RexSwitchPerfIntervalSwap(1);  // the next image queued; AddShown sets it back
+    }
+#endif
   }
   if (!done_index)
     return;
@@ -786,6 +816,15 @@ void AddShown(uint64_t swap, uint64_t index, bool moves_phase) {
   s.input_ns = input;
   s.anchor = r.swap == swap ? r.anchor : 0;
   s.moves_phase = moves_phase;
+  s.hold = g_image_hold.load(std::memory_order_relaxed);
+#if REX_PLATFORM_SWITCH
+  if (g_catch_up_after && index >= g_catch_up_after) {
+    g_catch_up_after = 0;
+    if (s.hold > 1)
+      RexSwitchPerfIntervalSwap(s.hold);
+    s.hold = 1;
+  }
+#endif
   if (g_shown_count == kShown) {  // the display has not taken one for 8 presents: drop the oldest
     g_shown_head = (g_shown_head + 1) % kShown;
     --g_shown_count;
@@ -806,6 +845,19 @@ void NotePresented(uint64_t swap) {
     return;
   }
   AddShown(swap, renut::gpu::Video::PresentCount(), true);
+}
+
+void HoldImages(bool two) {
+  const uint32_t want = two && REXCVAR_GET(ac1_even_images) ? 2 : 1;
+  if (g_image_hold.load(std::memory_order_relaxed) == want)
+    return;  // never touched while the key is off
+  std::lock_guard lock(g_mutex);
+  g_image_hold.store(want, std::memory_order_relaxed);
+  g_hold_rule = ImageHold{};
+  g_catch_up_after = 0;
+#if REX_PLATFORM_SWITCH
+  RexSwitchPerfIntervalSwap(want);
+#endif
 }
 
 void NotePresenting(uint64_t swap) {
@@ -847,6 +899,11 @@ std::string Report() {
                         g_image_gaps[2], g_image_gaps[3]);
     for (uint64_t &count : g_image_gaps)
       count = 0;
+  }
+  if (g_image_hold.load(std::memory_order_relaxed) > 1) {
+    line += fmt::format("; every image for two refreshes at least (ac1_even_images): {} waited a refresh for it, {} came late, {} let through sooner",
+                        g_hold_rule.waited, g_hold_rule.late, g_hold_rule.caught_up);
+    g_hold_rule.waited = g_hold_rule.late = g_hold_rule.caught_up = 0;
   }
   g_present_display = g_input_display = g_release_display = Sum{};
   g_refreshes = g_refreshes_with_image = g_superseded = g_misses = g_phase_ups = 0;

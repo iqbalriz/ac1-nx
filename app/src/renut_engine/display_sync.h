@@ -59,6 +59,10 @@ void NotePresenting(uint64_t swap);
 uint64_t SwapForStage();
 void NotePresented(uint64_t swap, uint64_t index);
 
+// ac1-nx (2026-12-26, ac1_even_images; image_hold_rule.h): from the frame limiter, once a frame. two: the cap is half the display's
+// rate, so each image may stay for two refreshes at least.
+void HoldImages(bool two);
+
 // sa2-nx (2026-10-28, sa2_renut_queue_drain; ketsui-nx's ketsui_renut_queue_drain, passed on by futari-nx): with two
 // swapchain images (pacman_renut_double_buffer) a frame's present waits for the image the display still shows, which it
 // gives back only at the refresh the frame was meant for: one late image (a load, a slow frame) and every image after it

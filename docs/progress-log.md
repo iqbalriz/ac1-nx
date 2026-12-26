@@ -378,5 +378,6 @@
   - Late frames, the same part of both walks (town 290 to 560 s): over 40 ms 3.5 % (test K 5.5), over 50 ms 0.27 % (0.36). All of this walk, 720 s: 4.4 % and 0.23 %.
   - Four frames of 87 to 130 ms in the walk. Two of them (87 and 124 ms) fell into the recorded part; the 124 ms one is loading: the task threads wait, "Loading" unpacks (sub_829D5FF8, 13 of 18 running samples of all late frames),
     "Gear::AsynchDev" reads the card (`out/play/hitchsym.py`, `hitchload.py`).
-  - Images held 1 / 2 / 3 refreshes by the log's count: 8.3 / 83.1 / 8.5 % (test K 6.4 / 82.8 / 10.7). That count is off by a frame (it tests the fence of the frame
-    before), so it says little about the screen: to be repaired first.
+  - Images ready 1 / 2 / 3 refreshes after the one before: 8.3 / 83.1 / 8.5 %. With `ac1_display_note_at_queue` (c558d5b4) the count is right for the first time ("present -> display"
+    28 to 35 ms, longer than the GPU's time; before, never over 16.7), so test K's 6.4 / 82.8 / 10.7 cannot be compared. One image in six is not held for two refreshes: the
+    time of its own work crosses a refresh. Next: let the display hold each image two refreshes at the 30 cap (swap interval 2), in turns with 1.

@@ -336,6 +336,10 @@ REXCVAR_DEFINE_BOOL(ac1_hand_anim, true, "AC1/Enhancements",
                     "Hand-written native of a person's pose from an animation (sub_8238D778 with its track readers), four and "
                     "eight tracks at once: the same pose (tools/tests/ac1_anim_native)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_hand_lzx, true, "AC1/Enhancements",
+                    "Hand-written natives of the unpacker's two loops (XMemDecompress's LZX: sub_829D85E0, sub_829D8D50), 64 bits of "
+                    "the stream at a time: the same bytes (tools/tests/ac1_lzx_native)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 
 // Port 438 (2026-11-30; Theft4-NX's theft4_merged_loads_verify, its U31 c2a5bf5): the PC test of the copies' merged
@@ -398,13 +402,13 @@ constexpr const char* kNames[kNatives] = {"memcpy", "memset", "constant writers"
                                           "XAudio voice filter", "XAudio channel mix", "XAudio reverb",
                                           "XAudio sample-rate converter", "XMemCpy", "visibility test",
                                           "capsule against triangle", "default samplers", "drawing job's state reset",
-                                          "triangle mesh physics", "pose from an animation"};
+                                          "triangle mesh physics", "pose from an animation", "LZX unpacker"};
 constexpr const char* kKeys[kNatives] = {"banjo_hand_memcpy", "banjo_hand_memset", "banjo_hand_constants",
                                          "banjo_hand_state_flush", "banjo_hand_audio_filter",
                                          "banjo_hand_xaudio_mix", "ac1_hand_reverb", "ac1_hand_resample",
                                          "ac1_hand_xmemcpy", "ac1_hand_visible", "ac1_hand_capsule",
                                          "ac1_hand_sampler", "ac1_hand_reset", "ac1_hand_physics",
-                                         "ac1_hand_anim"};
+                                         "ac1_hand_anim", "ac1_hand_lzx"};
 bool Own(uint32_t which) {
   return which == kMemcpy           ? bool(REXCVAR_GET(banjo_hand_memcpy))
          : which == kMemset         ? bool(REXCVAR_GET(banjo_hand_memset))
@@ -420,6 +424,7 @@ bool Own(uint32_t which) {
          : which == kReset          ? bool(REXCVAR_GET(ac1_hand_reset))
          : which == kPhysics        ? bool(REXCVAR_GET(ac1_hand_physics))
          : which == kAnim           ? bool(REXCVAR_GET(ac1_hand_anim))
+         : which == kLzx            ? bool(REXCVAR_GET(ac1_hand_lzx))
                                     : bool(REXCVAR_GET(banjo_hand_xaudio_mix));
 }
 // banjo_hot_count: calls by size, bucket 0 = size 0, bucket k = sizes [2^(k-1), 2^k).

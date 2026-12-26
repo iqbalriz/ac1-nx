@@ -77,3 +77,18 @@ kernel_timestamp_interval_ms = 50
 
 # The recorder's own check of its marks: one op in 256 compared as a whole instead of one in 32 (no fault in any run).
 banjo_renut_tags_check = 256
+
+# The frames start at the display's refresh, and a late one's delay is made up: even steps at a cap of 30 (console tests 5 and 6,
+# 2026-12-26: a walk through town at 29.9 to 30.0 fps, "All fine"). In Ryujinx it stalls: false there.
+banjo_display_sync = true
+
+# Same pixels, less work (console test 6, 2026-12-26: with that build's code 27.4 -> 31.5 fps in the full crowd):
+# no helper thread that reads ahead of the recorded commands (its core is the job threads' here);
+banjo_renut_warm_helper = false
+# no question whether a draw culls both faces (none does);
+sasrt_gpu_skip_cull_both = false
+# the clears of a target's strips made as one;
+renut_resolve_clear_joins = true
+# and the marks that Direct3D sets for one render state stand for that state, not for all of them.
+ssasr_tags_narrow = true
+ssasr_tags_narrow_map = "3=0x2954+4;6=0x2948+4;9=0x293C+4;11=0x2934+4,0x2E5C+8;17=0x2934+4,0x2E44+4,0x2E5C+8;18=0x293C+4;19=0x2E24+4;27=0x2904+4;28=0x2900+4;37=0x28DC+4,0x2E4C+16;38=0x28D8+4;56=0x2884+4,0x2EF4+4;57=0x2880+4,0x29BC+4"
