@@ -83,6 +83,7 @@ void RexSwitchApmApply(void);
 namespace renut { void RegisterBranchThunks(); }  // port 688: src/renut_branch_thunks.cpp
 namespace ac1 { void RegisterCrowd(); void AddMenuRows(); }  // src/ac1_crowd.cpp
 namespace ac1 { void StartStackSampler(); }  // src/ac1_stacks.cpp
+namespace ac1 { void StartSchedule(); }      // src/ac1_schedule.cpp
 namespace ac1 { void RegisterShadows(); }  // src/ac1_shadows.cpp
 
 extern "C" const char* RexAppBuildStamp(void);  // port 193 (TFU-nx's): src/build_stamp.cpp
@@ -299,6 +300,7 @@ public:
         banjo::profiler::Start();
         ac1::StartWaitDump();  // ac1_wait_dump_s (ac1_keys.cpp), off by default
         ac1::StartStackSampler();  // ac1_stacks_from_s, off by default
+        ac1::StartSchedule();      // ac1_set_at, empty by default
         // PNG captures of the game image for testing (nfsmw_captura_cada_s = N seconds; 0 = off). Taken from
         // the presenter, so no overlay or window can cover them.
 #if BANJO_RENUT_RENDERER

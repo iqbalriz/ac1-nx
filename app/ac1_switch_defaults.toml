@@ -63,7 +63,7 @@ renut_occlusion_real = true
 
 # The decoded sound frames kept in memory: a town plays some 35 sounds at once, most of them loops, and the base's 24 MB
 # were full after 10 seconds, so 9 of 10 frames were decoded again at every turn of a loop (console 2026-12-25: the decoder
-# 13 % of a core). At the test spot in Damascus everything takes 189 MB, and 97 to 100 % of the frames are answered after two
+# 13 % of a core). At the test spot in Masyaf everything takes 189 MB, and 97 to 100 % of the frames are answered after two
 # minutes (PC, 640,000 frames checked against a full decode: no difference). Of about 1,080 MB free in town; under memory
 # pressure the renderer's governor halves it.
 banjo_xma_frame_cache_mb = 256

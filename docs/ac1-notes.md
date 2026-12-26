@@ -134,3 +134,24 @@ replace one, without code generation):
   (8289D468 asks for its end), flush, CloseHandle, XamContentClose. It passes no disposition or license mask pointer. About every five minutes on foot,
   and some 25 s after a save is loaded.
 - Critical sections: 82130748 enters, 821307E0 leaves; 828EB838 is WaitForSingleObjectEx.
+
+## The cities, the save and the archives (2026-12-27)
+
+Every town test up to 2026-12-27, on the console, in the emulator and on the PC, was in **Masyaf** (the archive read is `Data360_Masyaf.forge`), the
+Assassins' own town; earlier notes said Damascus. The big cities are Damascus, Acre and Jerusalem.
+
+- **The save** (`assassin.dat`, 307,200 bytes, big-endian, nothing found that checks it): the world's file id three times from 0x3B2, the player's
+  matrix at 0x3D7, his place at 0x407 (three floats). Worlds: Masyaf 18E63FF1, Damascus 1A0D49D6, Acre 1A394504, Jerusalem 1AB6F345, Arsuf 1ED8758C, the
+  Kingdom 1BCB96C4. With another id in all three the game starts in that world. For the three big cities it leaves the place out and starts in the
+  Assassins' bureau there. The story stays where it was, so a city's mission blocks are not loaded.
+- **The player**: [[82CBAAC0]] is his entity (class 820862E8), its matrix at +0x10, his place at +0x40. Written there every few milliseconds for 6 to 12 s,
+  until the streets around are loaded, he stays there afterwards. `ac1_set_at` does it (`go=x,y,z,seconds`; `turn=seconds` leads the camera around).
+- **The archives** (`.forge`, "scimitar", version 25, little-endian): the data header at 0x416, 16 bytes an entry of the index (offset 64, id 32, size 32),
+  188 bytes an entry of the names (the name at +44); a file's data has a header of 440 bytes ("FILEDATA" and the name) that the size leaves out.
+  An entity in the unpacked data: its name with the length before it, its id, the class 0984415E, 16 floats (the last row its place).
+- **Named places**: each world's `*_MultiWorld_DataBlock` has the developers' own points. Those at a gate or on the way out lead into the Kingdom
+  (Damascus Exit_01, Multi_05; Acre Multi_10; Jerusalem Exit_01, Multi_05, Multi_10, Multi_15). Busy ones: Jerusalem Multi_01 (94.8, 139.4, 2.0), Multi_09
+  (48.8, 72.1, 2.0), Multi_11 (117.0, 185.6, 4.0), Multi_12 (69.5, 68.7, 2.0), Multi_13 (142.2, 225.3, 14.0); Acre Multi_04 (10.1, 88.9, 10.0), Multi_08
+  (-59.8, 119.6, 14.0), Multi_02 (-49.9, 102.3, 13.0); Damascus Multi_04 (-144.5, 42.5, 8.0), Multi_03 (-102.1, -20.4, 19.9).
+- `renut_occlusion_real` works with the Switch's renderer only: the PC draws every object the game asks about, about a third more at the start of
+  Masyaf (3,270 draws against 2,460 on the console with the same settings and the full crowd). Compare places on the PC with one another, not with the console.

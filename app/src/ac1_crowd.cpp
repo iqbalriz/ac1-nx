@@ -1,5 +1,5 @@
 // ac1-nx (2026-12-25): the crowd's size (ac1_crowd_size, percent of the game's own; the game menu's row "Crowd size"). A
-// picture change, so 100 by default. Why: in Damascus each person costs about half a percent of a frame's CPU time (the PC
+// picture change, so 100 by default. Why: in Masyaf each person costs about half a percent of a frame's CPU time (the PC
 // version, all threads: 108 people 208 ms, 78 people 185 ms, 43 people 145 ms), and the console lacks a third there.
 //
 // The game's own two numbers are scaled, nothing else:

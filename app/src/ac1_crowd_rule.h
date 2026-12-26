@@ -64,7 +64,7 @@ inline float CrowdStep(CrowdByLimit& s, float percent, const CrowdWindow& w) {
 
 // The rule of 2026-12-25 (ac1_crowd_auto_by_limit = false), by the regions' people and targets. People leave only while
 // nobody looks, so a step down waits until they are as few as the last one asked for; but not for those who stay (at the
-// start of Damascus 39 are there whatever the target says): after 12 s without one less it goes on.
+// start of Masyaf 39 are there whatever the target says): after 12 s without one less it goes on.
 struct CrowdByTargets {
   uint32_t before = 0, waited = 0;
 };

@@ -8,7 +8,7 @@
 //
 // The renderer draws the sun's shadows into one 4096x1024 texture, four maps side by side, every frame. They are squares
 // around the camera: map 0 (x = 0) counts from 92 to 256 m, map 1 (1024) from 24 to 92 m, map 2 (2048) from 4 to 24 m, map 3
-// (3072) up to 4 m. In a captured frame of Damascus the four are 1,605 of 3,689 draws, the two far ones 985 of them.
+// (3072) up to 4 m. In a captured frame of Masyaf the four are 1,605 of 3,689 draws, the two far ones 985 of them.
 //
 // Why a far map can be kept: the maps' texels are fixed to the world (the game moves a map by whole texels), so for all
 // that stands still the next frame's map is the same but for where it lies. That is a shift, and the shaders take one per
@@ -22,7 +22,7 @@
 // against the planes of the view), so a kept map can lack shadows in what a turn of the camera has just brought into the
 // picture. Both maps are drawn while it turns fast (kFarthestTurn between a map's frame and this one, by the view's planes).
 //
-// Measured on the PC (Damascus, half the crowd, both ways side by side, 54 people each): 3,815 -> 3,341 draws, 155.2 ->
+// Measured on the PC (Masyaf, half the crowd, both ways side by side, 54 people each): 3,815 -> 3,341 draws, 155.2 ->
 // 147.2 ms of CPU time a frame, 32.7 -> 28.6 ms of GPU time. Over 700 frames of walking the kept maps were read within
 // 0.0002 texels and 0.06 mm of depth of where they had been drawn.
 //
@@ -33,7 +33,7 @@
 //
 // Before the shadows the renderer draws the objects in view once into a depth buffer of the picture's size (up to 300 as
 // they are, a box for each other one), with an occlusion query around each. The buffer is thrown away; the main pass then
-// leaves out every object whose query counted nearly no samples (0x82136E80 with mode 2). In a captured frame of Damascus
+// leaves out every object whose query counted nearly no samples (0x82136E80 with mode 2). In a captured frame of Masyaf
 // the test is 828 of 3,688 draws, and saves 959 of the main pass's 2,014.
 // The renderer here answers each query with the object's newest count, a frame or two old, and not older than 4 frames; an
 // object without one counts as visible (d3d/hooks/state.cpp). So the test can be left out of a frame, and the main pass gets
@@ -46,7 +46,7 @@
 // - 0x8282DB18, the shadow setup below, runs their command buffers first (0x8282CC10, which also counts the run at +0x1C54).
 // - The main pass finds an object's query in a map by the object's number (+0x292C, 8,192 numbers of 2 bytes: the job << 13
 //   and the place in the job's +0x28F0 list), which each test fills in for what is in view and which the game never clears.
-//   Something that came into view after the last test had whatever was in that memory (a crash when Damascus loaded), so the
+//   Something that came into view after the last test had whatever was in that memory (a crash when Masyaf loaded), so the
 //   map is cleared once: 0 is the first job's first query, and the object, without a count of its own, is visible.
 //
 // 3. The size of a drawing job (ac1_job_size; exact)

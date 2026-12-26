@@ -136,7 +136,7 @@
 - The 1.65 s frame about 200 s in, in both tests, is our own `deadpool_frame_diag_at_s = 200` capture, not the game. Take the key out of a test's toml unless the capture is wanted.
 - Left to 30 fps at that spot: CPU 195 -> 133 ms a frame (-32 %), GPU about 38 -> 33 ms (-12 %). A lower handheld resolution (`banjo_renut_render_height_handheld`, dynamic 540-720) can only help the GPU half; standing there the CPU is the limit.
 - 2026-12-25, the crowd (`ac1_crowd_size`, percent, the game menu's row "Crowd size", 100 by default; app/src/ac1_crowd.cpp). In
-  Damascus the game keeps 105 to 108 people: its limit for the whole crowd is 120 (AI settings, 82CB7E1C -> +0x28) and
+  Masyaf the game keeps 105 to 108 people: its limit for the whole crowd is 120 (AI settings, 82CB7E1C -> +0x28) and
   passers-by stop at 90 % of it; the regions' own targets add up to 54 there, the rest are placed groups. The setting scales
   both of the game's numbers (the density through 82521EB8, reached by its vtable only: `SetFunction`, no code generation; the
   limit in the game's memory), so it acts at once, and the game takes people away only out of sight.
@@ -154,7 +154,7 @@
   spot on the PC with half the crowd (54 people), all threads, ms of CPU a frame: the game as it is 131.8; far shadow maps
   and the test of what is hidden every 3rd frame 116.7 to 119; with drawing jobs four times as large 110.6 to 116, eight
   times 109 to 111. Draws 3,843 -> 2,977. While the camera turns the far maps are drawn at every frame, so walking saves less.
-- The first form crashed when Damascus loaded: the game never clears its map from an object to that object's query
+- The first form crashed when Masyaf loaded: the game never clears its map from an object to that object's query
   (renderer + 0x292C, 8,192 x 2 bytes), and an object that came into view in a frame without the test had whatever lay in that
   memory. It is cleared once now. 215 s of walking and turning (hidwalk): no crash, no hang, 58.8 fps on average.
 - Leaving out the shadow casters nobody can see (exact): 0 of 1,181 in the captured frame; dropped.
@@ -187,7 +187,7 @@
   once instead of one after the other, the same sums in the same order. tools/tests/ac1_visible_native compares it with the
   generated code: 2,000,000 random calls on the PC and 60,000 with the console's compiler under qemu, 0 different (memory, r1, r3
   in 64 bits, the flush mode). 0.17 to 0.20 us a call before, 0.10 to 0.12 after (PC). It needs a new code generation (hand.txt).
-- Counting run for the next generation (290 s, standing and walking in Damascus, PC): 888 copies counted (out/hot_insns.json,
+- Counting run for the next generation (290 s, standing and walking in Masyaf, PC): 888 copies counted (out/hot_insns.json,
   out/hot_entries.json), 662.9 M indirect calls at 8,137 places, 71.5 % of them to their place's most frequent target; 396 places
   more get a direct call, 57 lose the one-entry cache.
 - 2026-12-25, why the town's busiest functions ran without a machine copy: `app/src/renut_branch_thunks.inc` (tools/branch_thunks.py;
@@ -257,7 +257,7 @@
   - The sound of round 2's code with every copy and native on, no guard: no comb at 187.5 Hz (out/play/snd_r2.wav, comb.py).
 - The crowd by the frame rate (ac1_crowd_auto, off; ac1_crowd_auto_min, ac1_crowd_auto_fps): every four seconds the crowd's size goes a
   step down when more than one frame in twenty does not fit, up when there is room, between the two sizes. People only leave while nobody looks at
-  them, and some places keep theirs whatever the size (39 at the start of Damascus): after 12 s without one less it goes on.
+  them, and some places keep theirs whatever the size (39 at the start of Masyaf): after 12 s without one less it goes on.
 - 2026-12-26, what makes 30 frames a second *even* (the console's frame pacing lines of test E2: the 90th percentile 17 % above the
   mean, the 99th 35 %; every 10 s one frame of twice the length):
   - The frame of twice the length is the renderer's own 10 s report, made on the game's thread: 60 ms (up to 198). A player's settings
@@ -459,3 +459,8 @@
     The game menu's two new choices are written as chosen (`ac1_crowd_size = 100`, `ac1_far_shadows_every = 1`) and act at once; "Automatic" and the help texts fit, seen in English and Korean (pictures of the window: `emu29.sh`).
   - The game menu keeps its Chinese texts though the game has none (its data: English, Japanese, German, French, Spanish, Italian, Korean), as transformers-nx does since mzy1996's pull request #1 there. Seen missing in the emulator's picture in
     Traditional Chinese: the language's name in Chinese, every text in English.
+- 2026-12-27, 05:15 to 05:40: the console's build of round 5 (`use2`, NRO 7e27a951, 81,235,483 bytes): fixed registers checked, the renderer's profile complete.
+- 2026-12-27, 05:30: **every town test so far was in Masyaf** (the archives in the logs), not in Damascus as the notes said (corrected). So the big cities were
+  measured on the PC: a save that starts there, the player put at the developers' named points, one turn of the camera at each ("The cities, the save and the
+  archives" in ac1-notes.md). All three start, load and look right; the way through a gate into the Kingdom works too. Draws a frame with 108 people, 720 lines, everything drawn every
+  frame (Masyaf's test spot: 4,205 to 4,278): Damascus 1,530 to 3,730; Acre 2,860 to 3,890; Jerusalem 2,910 to 4,730.

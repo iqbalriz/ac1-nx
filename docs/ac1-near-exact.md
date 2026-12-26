@@ -52,7 +52,7 @@ its own clean run.
 
 ## The picture: what the Switch build changes on purpose (the user's word)
 
-Built into the Switch's settings (`app/ac1_switch_defaults.toml`), off on the PC. The user played Damascus with them twice ("All
+Built into the Switch's settings (`app/ac1_switch_defaults.toml`), off on the PC. The user played Masyaf with them twice ("All
 fine", console tests 5 and 6, 2026-12-26); without them a full town runs at some 27 frames a second at the console's normal clocks.
 
 | Setting | What it changes | Back to the game's own |
