@@ -241,7 +241,6 @@
 8265AEF8 3 console samples, 102 instructions, 2 direct callees
 822281C0 3 console samples, 142 instructions, 1 direct callees
 82905EF0 3 console samples, 48 instructions, 5 direct callees
-821489B8 closure=24000 member=4800 3 console samples, 400 instructions, 15 direct callees
 827D6668 3 console samples, 114 instructions, 3 direct callees
 8238D528 3 console samples, 52 instructions, 4 direct callees
 82AD1E88 3 console samples, 224 instructions, 4 direct callees

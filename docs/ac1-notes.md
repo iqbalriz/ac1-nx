@@ -119,3 +119,18 @@ replace one, without code generation):
 - The view at renderer + 0x1C64 holds nothing of use until the byte at renderer + 0x110 is set.
 - The crowd: 82521EB8 gives the density of passers-by (reached by its vtable only), 82521A20 the placed groups; the limit for all
   (120) is at [82CB7E1C] + 0x28; a herder's people are the word at + 0x1C, shifted right by 18.
+
+## Threads, loading and the autosave (2026-12-27)
+
+- "Main XThread" sleeps the whole session. The game's main loop is a task like the others on TaskThread1 to 5: 828705C8 takes tasks, 82172030
+  and 82176278 run one (82172030 with the task object's own lock held, so a long "held" line of that lock in `ac1_lock_census_us` is
+  only a long task). A frame's last task: 827A8AF0 > 827D2508 > 827D3F60 (drawing) and 827D1250 (the end of the frame).
+- The thread "Loading": 828445F0 > 82844138 > 82843060 > 82841768. "Gear::AsynchDevice" (828FC638) reads the files. What a frame does itself for a new
+  district is the task 821747C8 (> 8213F1F8 > 8213FC70 > 8213FCF8: buffers made and freed).
+- The GPU memory has a manager, [82CB7DDC]; its first word is its lock. 827D2E48 makes a texture under it: gets a block, unpacks into it
+  (829E42A0, 82 functions, no static memory written), copies into a smaller block if there was more than needed. 827D1250 moves one block a frame into a gap
+  (821489B8). `app/src/ac1_textures.cpp` lets the lock go while 829E42A0 works.
+- The autosave: 8289CEE8, a step a frame, each waiting for the overlapped of the one before: XamContentCreate, CreateFile, one WriteFile of 307,200 bytes
+  (8289D468 asks for its end), flush, CloseHandle, XamContentClose. It passes no disposition or license mask pointer. About every five minutes on foot,
+  and some 25 s after a save is loaded.
+- Critical sections: 82130748 enters, 821307E0 leaves; 828EB838 is WaitForSingleObjectEx.

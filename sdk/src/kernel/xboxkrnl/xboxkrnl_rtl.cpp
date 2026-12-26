@@ -17,8 +17,11 @@
 #include <cstdio>
 #include <atomic>  // port 459
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <rex/chrono/chrono_steady_cast.h>
 #include <rex/cvar.h>
@@ -39,6 +42,14 @@
 #include <rex/thread.h>
 #include <rex/sys_counters.h>
 #include <rex/thread/atomic.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>  // ac1-nx (2026-12-27): RtlCaptureStackBackTrace (ac1_lock_census_us)
+#endif
 
 REXCVAR_DECLARE(bool, kernel_stale_stash_check);  // port 534: system/xobject.cpp (global)
 
@@ -619,6 +630,95 @@ std::string DescribeCritSecWaitsImpl() {
   return out;
 }
 
+#if defined(_WIN32)
+// ac1-nx (2026-12-27, the town's loading stutters; PC builds only): the guest critical sections held for long, by whom, and who
+// waited for them, with the host call chains (module offsets: llvm-symbolizer names them). The console's stutter while a
+// district loads is a task of the frame waiting in RtlEnterCriticalSection; a hold that is short here is long there, but the same.
+REXCVAR_DEFINE_INT32(ac1_lock_census_us, 0, "Kernel",
+                     "Diagnostics (PC builds): guest critical sections held or waited for at least this many microseconds are "
+                     "logged with the call chain, the first time and each time it took twice as long. 0 = off")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+namespace {
+struct LockCensus {
+  struct Seen {
+    uint64_t count = 0, total_ns = 0, max_ns = 0, logged_ns = 0;
+  };
+  std::mutex mutex;
+  std::map<std::pair<uint32_t, uint64_t>, Seen> seen;        // (section, chain and kind)
+  std::map<uint32_t, std::map<std::string, uint64_t>> users;  // section -> thread name -> enters
+};
+LockCensus& Census() {
+  static auto* census = new LockCensus;  // the threads outlive a static's end
+  return *census;
+}
+uint32_t LockCensusUs() {
+  static const uint32_t us = uint32_t(std::max(REXCVAR_GET(ac1_lock_census_us), 0));
+  return us;
+}
+struct HeldSection {
+  uint32_t va;
+  uint64_t since_ns;
+};
+thread_local std::vector<HeldSection> t_held;
+thread_local std::map<uint32_t, uint64_t> t_enters;
+thread_local uint64_t t_enters_told = 0;
+
+std::string ThreadNameOfOwner(uint32_t kthread) {
+  if (!kthread) return "nobody";
+  auto* ks = ::rex::system::kernel_state();
+  const auto* header = reinterpret_cast<const X_DISPATCH_HEADER*>(ks->memory()->virtual_membase() + kthread);
+  if (kthread < 0xFFFFFF00u && uint32_t(header->wait_list_flink) == uint32_t(kXObjSignature)) {
+    if (auto t = ks->object_table()->LookupObject<XThread>(uint32_t(header->wait_list_blink))) return t->name();
+  }
+  return "?";
+}
+
+void NoteLongLock(uint32_t va, uint64_t ns, const char* what, const std::string& owner) {
+  void* frames[28];
+  ULONG hash = 0;
+  const USHORT n = RtlCaptureStackBackTrace(2, 28, frames, &hash);
+  LockCensus& c = Census();
+  std::lock_guard lock(c.mutex);
+  auto& s = c.seen[{va, (uint64_t(hash) << 1) | (what[0] == 'w')}];
+  ++s.count;
+  s.total_ns += ns;
+  s.max_ns = std::max(s.max_ns, ns);
+  if (s.logged_ns && ns < s.logged_ns * 2) return;
+  s.logged_ns = ns;
+  std::string users, chain;
+  for (const auto& [name, enters] : c.users[va]) users += fmt::format("{}{} {}", users.empty() ? "" : ", ", name, enters);
+  const auto image = reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr));
+  for (USHORT i = 0; i < n; ++i) chain += fmt::format(" {:X}", reinterpret_cast<uint64_t>(frames[i]) - image);
+  REXLOG_INFO("[lock] {:08X} {} {:.2f} ms by {}{}{}; times {}, {:.2f} ms in all; entered by {}; chain{}", va, what, double(ns) * 1e-6,
+              XThread::GetCurrentThread()->name(), owner.empty() ? "" : ", held by ", owner, s.count, double(s.total_ns) * 1e-6, users,
+              chain);
+}
+void CensusEntered(uint32_t va) {
+  const uint64_t now = ::rex::system::waitreg::NowNs();
+  t_held.push_back({va, now});
+  ++t_enters[va];
+  if (now - t_enters_told > 2'000'000'000ull) {
+    t_enters_told = now;
+    LockCensus& c = Census();
+    std::lock_guard lock(c.mutex);
+    const std::string& name = XThread::GetCurrentThread()->name();
+    for (const auto& [a, n] : t_enters) c.users[a][name.substr(0, name.find(' '))] += n;
+    t_enters.clear();
+  }
+}
+void CensusLeft(uint32_t va) {
+  for (size_t i = t_held.size(); i-- > 0;) {
+    if (t_held[i].va != va) continue;
+    const uint64_t ns = ::rex::system::waitreg::NowNs() - t_held[i].since_ns;
+    t_held.erase(t_held.begin() + ptrdiff_t(i));
+    if (ns >= uint64_t(LockCensusUs()) * 1000) NoteLongLock(va, ns, "held", "");
+    return;
+  }
+}
+uint32_t SectionVa(const X_RTL_CRITICAL_SECTION* cs) { return ::rex::system::kernel_state()->memory()->HostToGuestVirtual(cs); }
+}  // namespace
+#endif
+
 // default_spin: the tries for a section initialised without a spin count (kernel_critsec_spin).
 static void xeEnterCriticalSection(X_RTL_CRITICAL_SECTION* cs, uint32_t cur_thread, uint32_t default_spin) {
   REX_SYS_CENSUS(rex::syscount::kCensusCritSecEnter, 1);
@@ -644,6 +744,9 @@ static void xeEnterCriticalSection(X_RTL_CRITICAL_SECTION* cs, uint32_t cur_thre
       // Acquired.
       cs->owning_thread = cur_thread;
       cs->recursion_count = 1;
+#if defined(_WIN32)
+      if (LockCensusUs()) [[unlikely]] CensusEntered(SectionVa(cs));
+#endif
       return;
     }
 #if defined(__aarch64__)
@@ -655,6 +758,10 @@ static void xeEnterCriticalSection(X_RTL_CRITICAL_SECTION* cs, uint32_t cur_thre
     // Create a full waiter.
     REX_SYS_COUNT(rex::syscount::kCritSecWait, 1);
     CritSecWaitBegin(cs);  // port 678 (prototype-nx): for the stall watchdog, on both Switch paths and the others
+#if defined(_WIN32)
+    const uint64_t census_from = LockCensusUs() ? ::rex::system::waitreg::NowNs() : 0;
+    const uint32_t census_owner = census_from ? uint32_t(cs->owning_thread) : 0;
+#endif
 #if defined(__SWITCH__)
     auto* signal_word = reinterpret_cast<volatile uint32_t*>(&cs->header.signal_state);
     if (GuestCriticalSection().direct_futex &&
@@ -679,11 +786,20 @@ static void xeEnterCriticalSection(X_RTL_CRITICAL_SECTION* cs, uint32_t cur_thre
     xeKeWaitForSingleObject(reinterpret_cast<void*>(cs), 8, 0, 0, nullptr);
 #endif
     CritSecWaitEnd();
+#if defined(_WIN32)
+    if (census_from) [[unlikely]] {
+      const uint64_t ns = ::rex::system::waitreg::NowNs() - census_from;
+      if (ns >= uint64_t(LockCensusUs()) * 1000) NoteLongLock(SectionVa(cs), ns, "waited for", ThreadNameOfOwner(census_owner));
+    }
+#endif
   }
 
   assert_true(cs->owning_thread == 0);
   cs->owning_thread = cur_thread;
   cs->recursion_count = 1;
+#if defined(_WIN32)
+  if (LockCensusUs()) [[unlikely]] CensusEntered(SectionVa(cs));
+#endif
 }
 
 void RtlEnterCriticalSection_entry(ppc_ptr_t<X_RTL_CRITICAL_SECTION> cs) {
@@ -698,6 +814,9 @@ static uint32_t xeTryEnterCriticalSection(X_RTL_CRITICAL_SECTION* cs, uint32_t t
     // Able to steal the lock right away.
     cs->owning_thread = thread;
     cs->recursion_count = 1;
+#if defined(_WIN32)
+    if (LockCensusUs()) [[unlikely]] CensusEntered(SectionVa(cs));
+#endif
     return 1;
   } else if (cs->owning_thread == thread) {
     // Already own the lock.
@@ -803,6 +922,9 @@ void RtlLeaveCriticalSection_raw(PPCContext& ctx, uint8_t* base) {
     rex::thread::atomic_dec(&cs->lock_count);
     return;
   }
+#if defined(_WIN32)
+  if (LockCensusUs()) [[unlikely]] CensusLeft(ctx.r3.u32);
+#endif
   cs->owning_thread = 0;
   if (rex::thread::atomic_dec(&cs->lock_count) != -1) {
     WakeCriticalSectionWaiter(cs);

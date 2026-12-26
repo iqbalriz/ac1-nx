@@ -417,3 +417,37 @@
   - "Main XThread" sleeps for the whole session: the game's main loop is a task and runs on the TaskThreads. What it waits for in a loading hitch is therefore not known yet (test 6's
     reading "the main thread waits for Loading" came from that thread). `sample=240` in the schedule means 240 s of sampling, so the walk after town 390 s has no samples.
   - The unpacker by hand: too few samples to say (the Loading thread took 17.1 ms of processor for each MB read, 18.9 in test 6, 16.1 in test 5; other ways, other data).
+- 2026-12-27, the user's word on console test 7: "Yes, smoother" (the parts of the walk with even images). So the Switch's defaults are now a cap of 30 and `ac1_even_images` (89f8c5d7); the PC keeps 60.
+- 2026-12-27, 03:00 on: the loading stutters and the autosave's.
+  - **What a loading stutter waits for** (PC: `out/play/hitchsamp.cpp`, all game threads' stacks 500 times a second from outside; then a census of the game's own locks, `ac1_lock_census_us` in the
+    SDK's RtlEnterCriticalSection, PC only). The graphics memory's lock ([[82CB7DDC]]): the Loading thread takes it in 827D2E48 (a texture brought in), allocates the block and keeps the lock while
+    829E42A0 unpacks the texture into it, up to 9.9 ms on the PC (a console core needs about ten times that). The end of every frame (827D1250, which moves one block of that memory to close gaps) and the
+    frame's own loading task (821747C8 > 8213FCF8 …) wait for it: 40 to 100 ms on the console.
+  - **Mended** (`app/src/ac1_textures.cpp`, `ac1_unpack_unlocked`): the lock is let go for the unpacking. Why that is safe: 827D2E48 keeps only the block's address and its own header over that call and reads the
+    allocator again after it; nothing frees the block, for the texture is not known to anyone yet; only the block mover 821489B8 (called from the frame's end alone, its result unused) could move it, and it does nothing
+    while an unpacking runs (after 120 frames in a row it gets its turn: the lock then stays with the unpacking as before). The unpacker (82 functions below 829E42A0, `out/play/static_writes.py`, `sw2.py`) writes no
+    static memory, so two at once are fine. After each unpacking the block's address is compared: an error line if it changed.
+  - PC trial along the walk of test 6 (`out/play/route3.sh`): holds of that lock over 0.3 ms by loading 196 (longest 9.86 ms) before, 7 (1.27 ms) now; waits for it over 0.3 ms: 17 lines (longest 6.1 ms) before, none now. 847
+    textures unpacked without it, 28 of some 6,000 frame ends moved no block, no block moved under an unpacking.
+  - **The autosave**: the game writes it with overlapped calls, a step a frame (8289CEE8: create, file, write, flush, close). Our XamContentCreate did all its card work in the call since Kane & Lynch's fix
+    (`xam_content_create_outputs_now`): the old save set aside, the new folder, its mount, the header, 50 to 75 ms of one frame on the console; XamContentClose 15 to 27 ms of a later one. The game passes no
+    output pointers, the reason for that fix, so both go to the kernel's dispatch thread now (`xam_content_async`); the 300 KB write goes to the background reader's thread (`nt_write_async_min_kb`), and the new file is not looked
+    for on the card first (`content_new_folder_known`). Times of every step in the log's [save] lines.
+  - A correction of an earlier note: `kernel_deferred_overlapped_delay_ms` is 0 in this SDK, so the 130 to 200 ms between a save's create and close are frames of the game, not a wait of ours.
+  - `ac1_stutter_ms` (`app/src/ac1_stutter.cpp`, reader `tools/stutter.py`): on the console, all game threads' stacks every 4 ms for the late frames only, to `logs/ac1_stutters.bin`.
+- 2026-12-27, 03:40 to 03:50, the autosave's change on the PC (`sav1`, `route3.sh`, the autosave 25 s after the start inside the recording): create in 3.0 ms on the dispatch thread, the file made in 0.4 ms by the
+  game, 307,200 bytes written in 0.3 ms by the background thread 0.8 ms after the call, closed in 0.1 ms, the content closed in 1.2 ms on the dispatch thread; one step a frame as before. No late frame there. The file is the same
+  as the save it was started from, byte for byte (nothing had changed in the game yet). Self-checks 0 differences.
+  - The two longest frames left in that recording are the town's first ones (62 ms: the task 82175E40 as the loading screen ends; 66 ms: the renderer makes the first textures).
+- 2026-12-27, the game menu: "Distant shadows: Every frame" was not kept at the next start on the Switch: a row left out of the player's file when it had the menu's default, while the Switch's built-in value was another one
+  (every third). Both of the game's rows always go into the file now. "Crowd size" has a new first choice, "Automatic" (`ac1_crowd_size = 0`, the Switch's default; as `ac1_crowd_auto` with 100), in the menu's twelve languages, and
+  the menu's font takes the letters of these rows (Korean and traditional Chinese lacked some).
+- 2026-12-27: README.md is the port's own now (it was the base's), `docs/ac1-near-exact.md` lists the accepted changes of the picture.
+- 2026-12-27, 03:39 to 04:10: code generation, round 5 (the hooks on 829E42A0 and 821489B8 reached by every call site; 1,062 bulk copies as before, 821489B8 itself off the list since it is a hook now). 43 of 2,553 files changed.
+  - **A generation can lose the PGO profile without a word.** `localize_native.py` spreads the bulk copies over 12 files by size, the largest first; with one function off the list 945 of the other 1,062 landed in another file, and GCC
+    keeps the counts of a training run by object file. `tools/keep_bulk_shards.py OLD NEW` puts every copy back into the file it was in (new ones into the smallest); run after a generation, before the build.
+  - The Switch build for the emulator has a folder of its own now (`E:/ac1pgo/use2e`, `RENUT_PREFETCH_PEEK` off), so that the two builds do not compile everything in turns.
+  - PC checks of round 5 (04:18 to 04:35, `checks4.sh`): every copy against the original code 266.6 M calls, dead registers overwritten, everything on with 103 people: 0 differences in all three; the five functions on the keep list (another
+    thread changes a value in between) at the rates of the earlier runs (c3ver, r3ver). 352 hooked addresses, none bypassed by a direct call; no function pointer without a function. In all three runs the autosave went through in the background.
+  - Console run 7 once more: the Loading thread takes 0.1 % of a core in the median ten seconds, 3.5 % at most in nine of ten, 52 % in the worst: it holds a frame up by its lock, not by the processor time it takes. No yields or priorities for it.
+  - `gen5` (`route3.sh`, the lock census at 0.3 ms, a Switch build running beside it): the texture memory's lock waited for once, 0.32 ms, in the whole run; 899 textures unpacked without it.

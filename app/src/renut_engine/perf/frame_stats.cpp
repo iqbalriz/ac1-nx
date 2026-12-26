@@ -24,6 +24,9 @@ extern "C" void RexSwitchPerfCount(unsigned id);
 // asura-nx: a game frame over 45 ms, its interval in system ticks, to the stack profile's "during the hitches"
 // section (sdk/src/ui/switch_perf.cpp; only Mass Effect's native renderer reported them before; a stub on the PC).
 extern "C" void RexSwitchPerfHitch(uint64_t start, uint64_t end);
+namespace ac1 {  // src/ac1_stutter.cpp
+void StutterFrame(double ms, double limiter_ms, double render_ms, double gpu_ms, uint64_t from, uint64_t to);
+}
 #if REX_PLATFORM_SWITCH
 static inline uint64_t ReadSystemTick() {
   uint64_t tick;
@@ -193,6 +196,7 @@ void OnGameFrame() {
     if (s.last_frame_tick != 0 && ms > 45.0) {
       RexSwitchPerfHitch(s.last_frame_tick, now_tick);
     }
+    ac1::StutterFrame(ms, s.frame_wait[3], s.frame_render, s.frame_gpu, s.last_frame_tick, now_tick);  // ac1_stutter_ms, off
 #endif
     Snapshot& snap = s.snap;
     if (snap.history_count < Snapshot::kHistory) {

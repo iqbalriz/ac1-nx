@@ -560,7 +560,9 @@ set(RENUT_SOURCES
     src/ac1_shadows.cpp  # the far shadow maps and the test of what is hidden, in turns (ac1_far_shadows_every, ac1_hidden_test_every)
     src/ac1_bones.cpp  # bones another thread is still writing are waited for (plants at the player, splinters, false shadows)
     src/ac1_bones_native.cpp  # the same wait and the bones' copy in one pass (ac1_bones.h)
+    src/ac1_textures.cpp  # textures unpacked without the lock every frame needs (ac1_unpack_unlocked)
     src/ac1_schedule.cpp  # settings that change by themselves during a run (ac1_set_at, a diagnostic)
+    src/ac1_stutter.cpp  # what every game thread did in the late frames (ac1_stutter_ms, a diagnostic of the console)
     src/cpu/ac1_bink_hevc.cpp  # ac1-nx (2026-12-22, pgr4-nx's): the H.265 movies through Bink's video decode
     src/game_menu.cpp  # blur-nx (2026-11-18): the game menu (A+B+X+Y+L+R on the Switch, F8 on the PC)
     src/gamer_picture.cpp  # pokersmash-nx (2026-11-25): the gamer picture from a Switch user's icon (keys off here)

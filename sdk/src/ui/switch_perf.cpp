@@ -2248,6 +2248,24 @@ bool RexSwitchPerfStacksActive(void) {
   return g_stacks_active.load(std::memory_order_relaxed);
 }
 
+// ac1-nx (2026-12-27): the threads known here and the image's code, for the title's stutter recorder (app/src/ac1_stutter.cpp).
+size_t RexSwitchPerfThreads(u32* handles, const char** names, size_t max) {
+  size_t n = 0;
+  for (const Slot& s : g_slots) {
+    const u32 h = s.handle.load(std::memory_order_relaxed);
+    if (h && n < max) {
+      handles[n] = h;
+      names[n++] = s.name;
+    }
+  }
+  return n;
+}
+void RexSwitchPerfImage(u64* base, u64* code_from, u64* code_to) {
+  *base = g_base;
+  *code_from = g_text_lo;
+  *code_to = g_text_hi;
+}
+
 // A long frame, in armGetSystemTick ticks (see WindowHitch).
 void RexSwitchPerfHitch(u64 start, u64 end) {
   const u32 i = g_num_hitches.fetch_add(1);
