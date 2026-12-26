@@ -577,8 +577,14 @@ std::vector<Setting> MakeSettings(const std::string& file) {
     for (int fps = 30; fps <= 60; fps += 5)
       caps.push_back(Q(std::to_string(fps) + " fps", std::to_string(fps)));
     caps.push_back(Q(Tr(C_OFF), "Off"));
-    // ac1-nx (2026-12-22, as kanelynch-nx): the default is "60 fps" (choice 7: Game, 30, 35, ..., 60), as frame_cap's.
-    add(T_FRAMERATE, "frame_cap", false, std::move(caps), 7, Tr(H_FRAMERATE));
+    // ac1-nx (2026-12-22, as kanelynch-nx): the default is "60 fps" (choice 7: Game, 30, 35, ..., 60), as frame_cap's; on the
+    // Switch "30 fps" (choice 1) since 2026-12-27, the user's choice (app/ac1_switch_defaults.toml).
+#if REX_PLATFORM_SWITCH
+    constexpr int kCapDefault = 1;
+#else
+    constexpr int kCapDefault = 7;
+#endif
+    add(T_FRAMERATE, "frame_cap", false, std::move(caps), kCapDefault, Tr(H_FRAMERATE));
   }
   add(T_HANDHELD, "banjo_renut_render_height_handheld", false,
       {C("960x540", "540", "540"), C("1024x576", "576", "576"), C("1088x612", "612", "612"),

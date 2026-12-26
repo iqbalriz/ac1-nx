@@ -82,6 +82,12 @@ banjo_renut_tags_check = 256
 # 2026-12-26: a walk through town at 29.9 to 30.0 fps, "All fine"). In Ryujinx it stalls: false there.
 banjo_display_sync = true
 
+# 30 frames a second, each on the screen for two of the display's refreshes: the user's choice after a walk with the two timings in
+# turns ("Yes, smoother", console test 7, 2026-12-27: 98 % of the images shown for two refreshes, 84 % without; 8 ms more from the
+# pad to the picture). ac1.toml's own frame_cap goes before this one; at another cap ac1_even_images does nothing.
+frame_cap = "30"
+ac1_even_images = true
+
 # Same pixels, less work (console test 6, 2026-12-26: with that build's code 27.4 -> 31.5 fps in the full crowd):
 # no helper thread that reads ahead of the recorded commands (its core is the job threads' here);
 banjo_renut_warm_helper = false

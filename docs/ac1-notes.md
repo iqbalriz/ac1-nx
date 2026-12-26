@@ -7,7 +7,7 @@ and spongebob-nx were. The game's files are never in this repository and are nev
 ## Decisions (made without asking, as the request said)
 
 - Short name `ac1`; SD folder `sdmc:/switch/ac1-nx`; the player's toml `ac1.toml`.
-- NRO author Iqbalriz, version 1.0.0, 60 fps by default (`frame_cap = "60"`), the cover as the icon (git-ignored).
+- NRO author Iqbalriz, version 1.0.0, the cover as the icon (git-ignored). Frame cap: 30 on the Switch with every picture held for two refreshes (`ac1_even_images`; the user's choice, 2026-12-27, after console test 7), 60 on the PC.
 - The Switch tomls written as SpongeBob's: only the renderer, the pixel-identical keys and the release build's quiet
   keys. Another game's measured choice comes back only after this game's own census or A/B. SMAA off in both modes.
 

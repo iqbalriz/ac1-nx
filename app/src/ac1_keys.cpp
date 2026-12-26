@@ -59,9 +59,10 @@ REXCVAR_DEFINE_BOOL(disable_msaa, false, "Katamari/Graphics",
 // kanelynch-nx (2026-12-08, the user: "this game default setting is 30fps, can we make the default 60fps? because in
 // most scene it already locked 30fps"): "60" by default, the game menu's "60 fps". ac1-nx (2026-12-22): the same
 // default, as the user wants it in every port; whether Assassin's Creed runs at its right speed at 60 is checked on the PC and
-// in the emulator (docs/ac1-notes.md).
+// in the emulator (docs/ac1-notes.md). 2026-12-27: "30" on the Switch, by the user's choice after console test 7
+// (app/ac1_switch_defaults.toml, with ac1_even_images); 60 stays the PC's.
 REXCVAR_DEFINE_STRING(frame_cap, "60", "Katamari/Performance",
-                      "Frame rate cap: 60 (the default here: up to 60 fps where the console keeps up), Game (the "
+                      "Frame rate cap: 60 (the PC's default), 30 (the Switch's, app/ac1_switch_defaults.toml), Game (the "
                       "game's own presentation interval, 30 fps as on the Xbox 360), Off (no cap: up to the display's "
                       "refresh) or a number of frames a second")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
