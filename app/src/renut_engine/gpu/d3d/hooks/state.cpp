@@ -1222,18 +1222,20 @@ BANJO_RENUT_HOOK_RAW(sub_827E1F08) {
   const auto *mesh = GuestPtr<const be_u32>(ctx.r6.u32);
   const auto *part = GuestPtr<const u8>(ctx.r3.u32);
   const u32 record = mesh && part ? u32(mesh[0]) + part[12] * 268u + 4u : 0;
+  const u32 object = ctx.r5.u32;
   const int mark = ::ac1::bones::Enter(record);
   ctx.r1.u64 = r1 - 0x80;
   d.SetW(off::Ring, scratch);
   d.SetW(off::RingGuarantee, scratch + 0x30);  // never a KickOff
-  __imp__sub_827E1F08(ctx, base);
+  if (!::ac1::bones::Native(ctx, base, mark))  // ac1_bones_native
+    __imp__sub_827E1F08(ctx, base);
   const u32 end = d.W(off::Ring);
   ctx.r1.u64 = r1;
   d.SetW(off::Ring, ring);
   d.SetW(off::RingGuarantee, guarantee);
   const auto *packet = GuestPtr<const be_u32>(end - 12);
   ::ac1::bones::Leave(mark, record, end == scratch + 16 ? GuestPhysicalPtr<const u8>(u32(packet[1]) & 0x1FFFFFFFu) : nullptr,
-                      end == scratch + 16 ? (u32(packet[3]) & 0xFFFu) * 4 : 0);
+                      end == scratch + 16 ? (u32(packet[3]) & 0xFFFu) * 4 : 0, &ctx, base, object);
   if (end == scratch)  // no packet: the game's bone buffer is full (sub_827E1A18 gave 0)
     return;
   static uint32_t logged = 0;
