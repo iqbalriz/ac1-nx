@@ -396,3 +396,6 @@
   - PC checks of the fourth generation (`out/play/checks4.sh`): 177.9 million calls of 1,057 copies compared with the original code, one difference, harmless (0x82182AA0's v0: the last 16 bytes its memory copy
     0x82130C60 loaded, of which those past the end are another's; none of its five callers reads v0); registers left dead overwritten: nothing; everything on with 102 people and every mark checked: nothing.
   - Of the glow's nine read-backs a frame three are written now. `ac1_ui_depth_clear` does nothing on the PC (no picture below 720 lines there): to be seen in the emulator.
+  - Trained again in the emulator (`out/emu26.sh`, 960 s, 54 and 102 people; profile `train_emu26`), final build 6e6ba4c9 for the emulator: no function without its counts, fixed_ctx_check 0 / 0. Its check
+    (`out/emu25.sh`, 650 s at 576 lines, whole crowd, cap 30): no crash, no gap in the sound, `ac1_even_images` on and off (29.5 and 29.0 fps there), the fast draws' check without a differing key (its own
+    count now), `ac1_ui_depth_clear` at work in every frame with a HUD, the HUD's pictures the same with it and without.
