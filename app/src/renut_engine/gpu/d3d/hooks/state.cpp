@@ -7,6 +7,7 @@
  * which the game's inline SetRenderState / SetSamplerState call through).
  * The rest are D3DDevice_Set* and the CDevice internals that write the ring.
  */
+#include "renut_engine/gpu/d3d/ac1_query_table.h"  // ac1-nx (2026-12-26)
 #include "ac1_bones.h"
 #include "renut_engine/gpu/ssasr_host50.h"  // ssasr-nx (2026-11-26, batch 4)
 #include <rex/latched_switch.h>  // port 459
@@ -596,21 +597,15 @@ void OcclusionReportLocked(u32 index) {
 // with a few visible samples, which the console drops under 5 %, stays drawn. Never a wait.
 namespace {
 constexpr u32 kRecReports = 16384, kRecMaxAge = 4;
-struct RecPair {
-  uint64_t begin = 0, end = 0;  // report serials (ring place: % kRecReports)
-  uint64_t frame = 0;
+// ac1-nx (2026-12-26): the pairs of report serials (ring place: % kRecReports) by the game's object. ac1_query_table.h.
+QueryTable<13, kRecMaxAge> g_rec_table;
+uint32_t g_rec_no_place = 0;  // render thread: pairs that found no place in it
+struct RecIssued {  // the census's: when a sampled query was issued last
+  std::atomic<u32> object{0};
+  std::atomic<uint64_t> ns{0};
 };
-struct RecQuery {
-  RecPair pairs[3];  // newest first
-  u32 count = 0;
-  uint64_t issued_ns = 0;  // the census's
-};
-struct alignas(64) RecShard {
-  std::mutex mutex;
-  std::unordered_map<u32, RecQuery> queries;
-};
-RecShard g_rec_shards[32];
-RecShard &RecShardOf(u32 query) { return g_rec_shards[(query >> 4 ^ query >> 9) & 31]; }
+RecIssued g_rec_issued[256];
+RecIssued &RecIssuedOf(u32 query) { return g_rec_issued[(query >> 10 ^ query >> 18) & 255]; }
 std::unique_ptr<plume::RenderQueryPool> g_rec_pool;           // render thread
 std::atomic<const volatile uint64_t *> g_rec_words{nullptr};  // 2 words a report: the count, the timestamp
 std::atomic<uint64_t> g_rec_serial{1}, g_rec_frame{0};
@@ -635,9 +630,9 @@ u32 QueryObjectOf(u32 query) {  // 0: not a query of an object (the sun glare's)
 void NoteRecordedIssue(u32 query) {  // the recording thread, a sample of the queries: for the census alone
   if (!RecSampled(query))
     return;
-  RecShard &shard = RecShardOf(query);
-  std::lock_guard lock(shard.mutex);
-  shard.queries[query].issued_ns = RecNow();
+  RecIssued &issued = RecIssuedOf(query);
+  issued.object.store(query, std::memory_order_relaxed);
+  issued.ns.store(RecNow(), std::memory_order_relaxed);
 }
 }  // namespace
 
@@ -700,13 +695,8 @@ void OcclusionReplayMarkLocked(u32 query, bool begin, bool drawn, u32 buffer, u3
   g_rec_open = 0;
   const uint64_t frame = TextureFrameLocked();
   g_rec_frame.store(frame, std::memory_order_relaxed);
-  RecShard &shard = RecShardOf(query);
-  std::lock_guard lock(shard.mutex);
-  RecQuery &q = shard.queries[query];
-  q.pairs[2] = q.pairs[1];
-  q.pairs[1] = q.pairs[0];
-  q.pairs[0] = {g_rec_begin, g_rec_last, frame};
-  q.count = std::min<u32>(q.count + 1, 3);
+  if (query && !g_rec_table.Add(query, u32(g_rec_begin), u32(g_rec_last), u32(frame)) && g_rec_no_place++ < 4)
+    RGPU_WARN("[renut] recorded occlusion queries: no place for object {:08X} (it stays visible)", query);
 #else
   (void)query, (void)begin, (void)drawn, (void)buffer, (void)op;
 #endif
@@ -715,19 +705,14 @@ void OcclusionReplayMarkLocked(u32 query, bool begin, bool drawn, u32 buffer, u3
 namespace {
 // GetData's answer for a query issued while recording: 0 hidden, else visible.
 u32 RecordedOcclusionSamples(u32 query, u32 visible) {
-  RecQuery q;
-  if (query) {
-    RecShard &shard = RecShardOf(query);
-    std::lock_guard lock(shard.mutex);
-    if (const auto it = shard.queries.find(query); it != shard.queries.end())
-      q = it->second;
-  }
+  const QueryPairs q = query ? g_rec_table.Find(query) : QueryPairs{};
   const volatile uint64_t *words = g_rec_words.load(std::memory_order_acquire);
-  const uint64_t frame = g_rec_frame.load(std::memory_order_relaxed);
+  const u32 frame = u32(g_rec_frame.load(std::memory_order_relaxed));
   u32 samples = visible, why = 3;
   for (u32 i = 0; words && i < q.count; ++i) {
-    const RecPair &p = q.pairs[i];
-    if (frame > p.frame + kRecMaxAge || g_rec_serial.load(std::memory_order_acquire) - p.begin > kRecReports - 2048)
+    const QueryPair &p = q.pairs[i];
+    if (int32_t(frame - p.frame) > int32_t(kRecMaxAge) ||
+        u32(g_rec_serial.load(std::memory_order_acquire)) - p.begin > kRecReports - 2048)
       break;
     if (p.begin == p.end) {
       why = 4;
@@ -744,12 +729,12 @@ u32 RecordedOcclusionSamples(u32 query, u32 visible) {
     static const bool diag = REXCVAR_GET(renut_occlusion_diag);
     if (diag && !samples && i + 1 < q.count && frame > g_rec_diag_from.load(std::memory_order_relaxed)) [[unlikely]] {
       static std::atomic<uint32_t> logged{0};
-      const RecPair &w = q.pairs[i + 1];
+      const QueryPair &w = q.pairs[i + 1];
       const uint64_t was = words[size_t(w.end % kRecReports) * 2] - words[size_t(w.begin % kRecReports) * 2];
       if (was > 20000 && was < 100000000 && logged.fetch_add(1) < 60) {
         std::string line;
-        const auto around = [&](const RecPair &r) {
-          for (uint64_t k = r.begin - 3; k <= r.end + 3; ++k) {
+        const auto around = [&](const QueryPair &r) {
+          for (u32 k = r.begin - 3; k <= r.end + 3; ++k) {
             const RecMeta &m = g_rec_meta[k % kRecReports];
             const volatile uint64_t *v = words + size_t(k % kRecReports) * 2;
             line += fmt::format(" [{}{} f{} b{:08X} op{} q{:08X} {} v{} t{}]", k == r.begin || k == r.end ? "*" : "", m.serial,
@@ -764,13 +749,22 @@ u32 RecordedOcclusionSamples(u32 query, u32 visible) {
     }
     break;
   }
-  g_rec_counts[why].fetch_add(1, std::memory_order_relaxed);
-  if (q.issued_ns && RecSampled(query)) {
-    g_rec_age_ns.fetch_add(RecNow() - q.issued_ns, std::memory_order_relaxed);
-    g_rec_age_n.fetch_add(1, std::memory_order_relaxed);
-  }
+  if (query && RecSampled(query))
+    if (const RecIssued &issued = RecIssuedOf(query); issued.object.load(std::memory_order_relaxed) == query) {
+      g_rec_age_ns.fetch_add(RecNow() - issued.ns.load(std::memory_order_relaxed), std::memory_order_relaxed);
+      g_rec_age_n.fetch_add(1, std::memory_order_relaxed);
+    }
+  // The counts: each thread's own, added up now and then (five threads went for the same two lines at every answer).
+  constexpr u32 kOwn = 250;
+  static thread_local u32 t_counts[5], t_calls;
+  ++t_counts[why];
+  if (++t_calls < kOwn) [[likely]]
+    return samples;
+  t_calls = 0;
+  for (u32 k = 0; k < 5; ++k)
+    g_rec_counts[k].fetch_add(std::exchange(t_counts[k], 0), std::memory_order_relaxed);
   static std::atomic<uint32_t> calls{0};
-  const uint32_t call = calls.fetch_add(1, std::memory_order_relaxed) + 1;
+  const uint32_t call = calls.fetch_add(kOwn, std::memory_order_relaxed) + kOwn;
   if (call == 200000)
     g_rec_diag_from.store(frame, std::memory_order_relaxed);
   if (call % 50000 == 0) {
@@ -1086,7 +1080,72 @@ void KeepOcclusionAnswer(u32 query, u32 data) {
   }
   out[0] = passed;
 }
+
+// ac1-nx (2026-12-26, ac1_query_direct): both of the above and the game's GetData (0x82152188) between them in one: an ended query of an
+// object, asked for its four words (sub_827D4650), whose blocks are the answer and zeros. What the game's function leaves then: the
+// samples at + 0 and + 12, zeros between; the query's fence word 0, bit 7 at + 20; and it returns 0. The blocks are not written:
+// nothing else reads them, and every question that comes this other way writes them first.
+bool AnswerOcclusionQueryNow(u32 query, u32 data, u32 size) {
+  if (size != 16 || !RealOcclusionOn())
+    return false;
+  u8 *q = GuestPtr<u8>(query);
+  auto *out = GuestPtr<be_u32>(data);
+  if (!q || !out || QueryBe(q + 4) != 9 || q[16] != 1)
+    return false;
+  const u32 blocks = QueryBe(q + 148);
+  if (blocks - 1 >= 30)
+    return false;
+  for (u32 i = 0; i < blocks; ++i)
+    if (!QueryBe(q + 28 + 4 * i))
+      return false;
+  const u32 samples = RecordedOcclusionSamples(QueryObjectOf(query), kQueryFakeSamples);
+  out[1] = out[2] = 0;
+  out[0] = out[3] = samples;
+  std::memset(q + 24, 0, 4);
+  q[20] |= 0x80;
+  return true;
+}
 }  // namespace renut::gpu::native
+
+REXCVAR_DEFINE_INT32(ac1_query_direct, 1, "AC1/Enhancements",
+                     "The game's question what the GPU counted of an object (renut_occlusion_real) is answered at once, without its own "
+                     "function between two halves of ours; the same answer. 0: as before. 2: both ways at every question, compared and "
+                     "logged (a diagnostic)")
+    .range(0, 2)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REX_EXTERN(__imp__sub_82152188);
+REX_EXTERN(__imp__sub_82151F00);
+namespace {
+void Ac1QueryGetData(PPCContext &ctx, u8 *base) {
+  const u32 query = ctx.r3.u32, data = ctx.r4.u32, size = ctx.r5.u32;
+  const int32_t direct = REXCVAR_GET(ac1_query_direct);
+  if (direct == 1 && ::renut::gpu::native::AnswerOcclusionQueryNow(query, data, size)) {
+    ctx.r3.u64 = 0;
+    return;
+  }
+  u8 now[16], fence[8];
+  const bool compare = direct == 2 && ::renut::gpu::native::AnswerOcclusionQueryNow(query, data, size);
+  if (compare) {
+    std::memcpy(now, GuestPtr<u8>(data), 16);
+    std::memcpy(fence, GuestPtr<u8>(query + 20), 8);
+  }
+  const bool answered = ::renut::gpu::native::AnswerOcclusionQuery(query, size);
+  __imp__sub_82152188(ctx, base);
+  if (answered && ctx.r3.u32 == 0)
+    ::renut::gpu::native::KeepOcclusionAnswer(query, data);
+  if (compare) {
+    // (A pair of the GPU's may have come in between the two: other samples alone are no fault.)
+    static std::atomic<u32> asked{0}, samples{0}, wrong{0};
+    const u8 *was = GuestPtr<u8>(data);
+    const bool same = ctx.r3.u32 == 0 && std::memcmp(now + 4, was + 4, 8) == 0 && std::memcmp(was, was + 12, 4) == 0 &&
+                      std::memcmp(now, now + 12, 4) == 0 && std::memcmp(fence, GuestPtr<u8>(query + 20), 8) == 0;
+    wrong += !same;
+    samples += std::memcmp(now, was, 4) != 0;
+    if (const u32 n = ++asked; n % 50000 == 0 || (!same && wrong < 8))
+      RGPU_INFO("[ac1] questions answered both ways: {}, {} with other samples, {} different otherwise", n, samples.load(), wrong.load());
+  }
+}
+}  // namespace
 
 // blur-nx (2026-11-10/11, port 76; its key 213): D3DQuery_GetData(query, data, size, flags) at the game's own address:
 // the answer above, then the game's GetData (its __imp__), whose result the game gets. Under the emulated renderer the
@@ -1247,8 +1306,12 @@ BANJO_RENUT_HOOK_RAW(sub_827E1F08) {
 }
 // ac1-nx (2026-12-23): called by the generated code after each lookup of an object's query (tools/ac1_query_object.py).
 void ac1_note_query_object(uint32_t object, uint32_t slot) { ::renut::gpu::native::NoteQueryObject(object, slot); }
-RENUT_D3DQUERY_GETDATA_HOOK(sub_82152188);  // ac1-nx: D3DQuery_GetData
-RENUT_D3DQUERY_ISSUE_HOOK(sub_82151F00);  // ac1-nx: D3DQuery_Issue
+BANJO_RENUT_HOOK_RAW(sub_82152188) { Ac1QueryGetData(ctx, base); }  // ac1-nx: D3DQuery_GetData
+BANJO_RENUT_HOOK_RAW(sub_82151F00) {  // ac1-nx: D3DQuery_Issue, the game's own with the caller's context (RENUT_D3DQUERY_ISSUE_HOOK clears one of 3 KB)
+  const u32 query = ctx.r3.u32, flags = ctx.r4.u32;
+  __imp__sub_82151F00(ctx, base);
+  ::renut::gpu::native::NoteOcclusionIssue(query, flags);
+}
 
 // Render states, by their index in N&B's table (off_82E506F0).
 BANJO_RENUT_HOOK(sub_8214AD68, SetRenderStateHook<10>);  // D3DDevice_SetRenderState_ZEnable  // katamari-nx: N&B sub_82635740, render state 10 setter (state tables, this game index 10)  // ac1-nx: Katamari sub_824DC2F8, Kane & Lynch sub_82588190
