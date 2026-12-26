@@ -11,6 +11,9 @@ Rules are tuned on the first traces and judged on the last one, which the search
 
   python tools/prefetch_tune.py TRACE.bin [TRACE.bin ...] TEST.bin --sites logs/miss_trace_sites.txt --gen app/generated
       --raw RAW_GENERATED --replay miss_replay.exe --out app/src/cpu/hot/prefetch_ahead.txt [--top 60]
+
+A trace may be a part of a recording (TRACE.bin@0-50, percent). --screen PART tries every candidate on that short part first and only
+the best on all of them (ac1-nx 2026-12-26: a tenth of the time). --hand says which functions run as host code: no rule for them.
 """
 import argparse
 import os
@@ -75,32 +78,38 @@ class Replay:
 RELATIVE_FILE = []  # the same for the replay: its argument
 RELATIVE = set()   # the words that are added to a base (tools/prefetch_ahead.py, relative()), by (file, line)
 EARLIER = {}       # what told a waiting site's address beforehand (tools/miss_replay.cpp, "mine"): {site number: [(rule's site, text)]}
+HAND = set()       # --hand: the functions that run as host code ('sub_...'); a rule in one would never run
 SILENT = set()     # the stores that are loads now (tools/silent_stores.py), by (file, line)
 KEEP = []          # --keep: rules in every set, never searched or dropped (a game's trail loads, another thread's rules)
 
 
+def hand(text):
+    """--hand's functions: addresses with commas between them, or a file that has one at the start of a line (app/src/cpu/hot/hand.txt)."""
+    words = re.findall(r'^([0-9A-Fa-f]{8})\b', open(text, encoding='utf-8').read(), re.M) if os.path.isfile(text) else text.split(',')
+    return {'sub_' + w.strip().upper() for w in words if w.strip()}
+
+
 def earlier(rp, rules, waits, path):
     """pgr4-nx: for each waiting site the rules that would have asked for its line: at an earlier access whose address, or whose
-    word, lies at the same distance from the missing one time after time."""
+    word, lies at the same distance from the missing one time after time (or, ac1-nx, from where the missing one's pointer lies)."""
     ask = path + '.ask'
     with open(ask, 'w') as f:
         f.writelines('%d\n' % w for w in waits)
     rp.ask(rp.traces, [rules], 'mine|%s|%s' % (ask.replace('\\', '/'), path.replace('\\', '/')))
     found = {}
     for l in open(path):
-        w, at, kind, d, share, lead = l.split()
-        found.setdefault(int(w), []).append((int(share) * min(int(lead), 160), int(at), 'ahead' if kind == 'a' else 'lines', int(d), int(share), int(lead)))
+        w, at, kind, d, share, lead, *off = l.split()
+        found.setdefault(int(w), []).append((int(share) * min(int(lead), 160), int(at), {'a': 'ahead', 'v': 'lines', 'p': 'array', 'q': 'list'}[kind], int(d), ' '.join(off)))
     EARLIER.clear()
     for w, l in found.items():
         l.sort(reverse=True)
-        EARLIER[w], near = [], set()
-        for _, at, kind, d, share, lead in l:
-            if len(EARLIER[w]) >= 14:
-                break
-            if (at, kind, d >> 5) in near:
+        EARLIER[w], near, room = [], set(), {False: 14, True: 14}
+        for _, at, kind, d, off in l:
+            if not room[off != ''] or (at, kind, d >> (2 if off else 5)) in near:
                 continue
-            near.add((at, kind, d >> 5))
-            EARLIER[w].append((at, '%s %d' % (kind, d)))
+            room[off != ''] -= 1
+            near.add((at, kind, d >> (2 if off else 5)))
+            EARLIER[w].append((at, ('%s %d %s' % (kind, d, off)).rstrip()))
 
 
 def offsets(lines, n, least, most):
@@ -115,7 +124,8 @@ def spell(offs, add, near):
 
 
 def candidates(s, number, site):
-    """Every rule text worth a try for the pointers one load fetches: [(site number, text)] lists."""
+    """Every rule text worth a try for the pointers one load fetches: [(site number, text)] lists. Each comes as (family, full,
+    list): a family is one look-ahead with several choices of lines and of which go into the L1; full: with all of them, into the L1."""
     step, regular, behind, link, chained, lines, jump, values, parent = s['src']
     n, me, out = max(1, s['n']), number[s['path'], s['line']], []
     shapes = []
@@ -123,19 +133,20 @@ def candidates(s, number, site):
         offs = offsets(lines, n, least, most)
         if offs and offs not in shapes:
             shapes.append(offs)
-    for offs in shapes:
+    for i, offs in enumerate(shapes):
         for near in sorted({0, min(2, len(offs)), min(4, len(offs)), len(offs)}):
+            full = i == 0 and near == len(offs)
             if values[1] >= 0.4 * n and 0 < abs(values[0]) < 16384:
-                out += [[(me, 'lines ' + spell(offs, k * values[0], near))] for k in HOPS if abs(k * values[0]) < 60000]
+                out += [(('lines', k), full, [(me, 'lines ' + spell(offs, k * values[0], near))]) for k in HOPS if abs(k * values[0]) < 60000]
             if regular >= 0.3 * n and 0 < abs(step) <= 1024:
-                out += [[(me, 'array %d ' % (k * step) + spell(offs, 0, near))] for k in HOPS]
+                out += [(('array', k), full, [(me, 'array %d ' % (k * step) + spell(offs, 0, near))]) for k in HOPS]
             if (s['path'], s['line']) in RELATIVE and regular >= 0.15 * n and 0 < abs(step) <= 1024:
-                out += [[(me, 'rel %d ' % (k * step) + spell(offs, 0, near))] for k in HOPS]
+                out += [(('rel', k), full, [(me, 'rel %d ' % (k * step) + spell(offs, 0, near))]) for k in HOPS]
             if chained >= 0.5 * n and link:
-                out.append([(me, 'list %d ' % link + spell(offs, 0, near))])
-            out.append([(me, 'lines ' + spell(offs, 0, near))])
+                out.append((('list',), full, [(me, 'list %d ' % link + spell(offs, 0, near))]))
+            out.append((('lines', 0), full, [(me, 'lines ' + spell(offs, 0, near))]))
         for near in sorted({0, len(offs)}):      # no step needed: what the game did after this object the last time
-            out += [[(me, 'log %d 12 ' % v + spell(offs, 0, near))] for v in (2, 6)]
+            out += [(('log', v), i == 0 and near > 0, [(me, 'log %d 12 ' % v + spell(offs, 0, near))]) for v in (2, 6)]
         # The pointer lies in what another one points to, and so on up to an array's entry: the fields on the way, each line a
         # visit earlier than it is read.
         up, fields = parent, []
@@ -145,26 +156,27 @@ def candidates(s, number, site):
             st = q['src'][0]
             if q['src'][1] >= 0.3 * max(1, q['n']) and 0 < abs(st) <= 1024:
                 at, kinds = number[up[0]], ('array', 'via', 'path2', 'path3')
-                for k in (1, 2):
+                for k in (1, 2, 4):
                     for near in (0, len(offs)):
                         chain = [(at, '%s %d %s' % (kinds[j], (k + len(fields) - j) * st, ' '.join(map(str, fields[:j + 1])))) for j in range(len(fields))]
-                        out.append(chain + [(at, '%s %d %s ' % (kinds[len(fields)], k * st, ' '.join(map(str, fields))) + spell(offs, 0, near))])
+                        out.append((('chain', len(fields), k), i == 0 and near > 0, chain + [(at, '%s %d %s ' % (kinds[len(fields)], k * st, ' '.join(map(str, fields))) + spell(offs, 0, near))]))
                 break
             up = q['src'][8]
     seen, uniq = set(), []
     for c in out:
-        if str(c) not in seen:
-            seen.add(str(c))
+        if str(c[2]) not in seen:
+            seen.add(str(c[2]))
             uniq.append(c)
     return uniq
 
 
 def walks(s, number):
-    """The rules for a load that waits itself, not through a pointer it fetched: its own address further on."""
+    """The rules for a load that waits itself, not through a pointer it fetched: its own address further on. As candidates()'s."""
     me, far = number[s['path'], s['line']], [64, 128, 192, 256, 384, 512, -64, -128, -256]
     if s['src'] and s['src'][1] >= 0.4 * max(1, s['n']) and abs(s['src'][0]) >= 64:      # from object to object
         far += [k * s['src'][0] for k in HOPS if abs(k * s['src'][0]) < 60000]
-    return [[(me, 'ahead %d%s' % (b, f))] for b in far for f in ('', 'f')] + [[(me, 'logat %d 12 0%s' % (v, f))] for v in (2, 6) for f in ('', 'f')]
+    return ([(('ahead', b), not f, [(me, 'ahead %d%s' % (b, f))]) for b in far for f in ('', 'f')] +
+            [(('logat', v), not f, [(me, 'logat %d 12 0%s' % (v, f))]) for v in (2, 6) for f in ('', 'f')])
 
 
 def without(text, k):
@@ -193,22 +205,29 @@ def main():
                     "another thread's rules); written at the end of --out as they were")
     ap.add_argument('--earlier', type=int, default=0, help='also ask what told the addresses of the N sites that wait the most, anywhere before them')
     ap.add_argument('--least', type=float, default=0.0003, help='the share of all cycles a rule has to save')
+    ap.add_argument('--hand', action='append', default=[], help='functions that run as host code: addresses with commas between them, or a file such as '
+                    'app/src/cpu/hot/hand.txt; may come more than once')
+    ap.add_argument('--screen', default='', help='a short recording, or a part of one with a frame or more (TRACE.bin@0-21): what cannot help there is not tried on all of them')
     a = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)      # into a file too: the search takes an hour, each find shows at once
     learn, test = (a.traces[:-1], a.traces[-1:]) if len(a.traces) > 1 else (a.traces, a.traces)
+    HAND.update(*map(hand, a.hand))
+    trip = int((re.findall(r'--memory (\d+)', a.model) or [160])[-1])      # (a census counts waits in trips to the memory)
+    objects = next((x for x in map(prefetch_ahead.load_objects, (a.start, a.keep)) if x), None)
     number = {}
     for l in open(a.sites, encoding='utf-8'):
         i, _, rest = l.strip().partition(' ')
         f, _, line = rest.rpartition(' ')
         number[f, int(line)] = int(i)
     part, where = a.out + '.part', {}     # the rules so far, for a look or for --start; gone when the search ends
+    where_objects = 'objects %08X %08X\n' % objects if objects else ''
 
     def save(rules):
         with open(part, 'w', encoding='utf-8', newline='\n') as f:
-            f.write('# The search is still running or was stopped (tools/prefetch_tune.py): its rules so far.\n')
+            f.write('# The search is still running or was stopped (tools/prefetch_tune.py): its rules so far.\n' + where_objects)
             f.writelines('%s %s\n' % (where[x], t) for x, t, _ in rules if x in where)
     with tempfile.TemporaryDirectory() as tmp:
-        rules, model = [], a.model
+        rules, model = [], a.model + (' --objects %08X-%08X' % objects if objects else '')
         # the guest addresses to the trace's sites
         path = os.path.join(tmp, 'all.txt')
         with open(path, 'w') as f:
@@ -262,9 +281,9 @@ def main():
             where.update((number[k], s['pc']) for k, s in site.items() if k in number and s['pc'])
             before = best
             if a.earlier:
-                top = sorted(((s['l2'], number.get((s['path'], s['line']))) for s in S if s['insn'] and re.match(r'l', s['insn'])), key=lambda x: -x[0])[:a.earlier]
-                earlier(rp, rules, [w for m, w in top if w is not None and m * 160 >= a.least * start], os.path.join(tmp, 'mine.txt'))
-            known = [s for s in S if s['pc'] and '?' not in s['pc'] and s['insn']]
+                top = sorted(((s['l2'], number.get((s['path'], s['line']))) for s in S if s['insn'] and re.match(r'l', s['insn']) and s['func'] not in HAND), key=lambda x: -x[0])[:a.earlier]
+                earlier(rp, rules, [w for m, w in top if w is not None and m * trip >= a.least * start], os.path.join(tmp, 'mine.txt'))
+            known = [s for s in S if s['pc'] and '?' not in s['pc'] and s['insn'] and s['func'] not in HAND]
             work = [(s['src'][2], 0, k) for k, s in enumerate(known) if s['src'] and re.match(r'lwzu?x? ', s['insn'])]
             if a.earlier:      # (a rule's place has to be a plain load with a known address)
                 plain = {number[s['path'], s['line']]: s for s in known if (s['path'], s['line']) in number and re.match(r'l(?:[bhw]z|ha|wa|d|fs|fd)u?x? ', s['insn'])}
@@ -273,21 +292,30 @@ def main():
             for waits, own_walk, k in sorted(work, reverse=True)[:a.top]:
                 s = known[k]
                 me = number.get((s['path'], s['line']))
-                if me is None or waits * 160 < a.least * start:
+                if me is None or waits * trip < a.least * start:
                     continue
                 wait, me = me, {0: me, 1: -me, 2: me + (1 << 24)}[own_walk]
                 own = [r for r in rules if r[2] == me]
                 rest = [r for r in rules if r[2] != me]
                 if own_walk == 2:
-                    raw = [[(x, t + f)] for x, t in EARLIER[wait] if x in plain and (t[0] == 'a' or plain[x]['insn'].startswith('lwz')) for f in ('', 'f')]
+                    raw = [((x, t), not f, [(x, t + f)]) for x, t in EARLIER[wait] if x in plain and (t.startswith('ahead') or plain[x]['insn'].startswith('lwz')) for f in ('', 'f')]
                 else:
                     raw = walks(s, number) if own_walk else candidates(s, number, site)
-                cand = [[(x, t, me) for x, t in c] for c in raw]
-                if not a.logs:
-                    cand = [c for c in cand if not c[0][1].startswith('log')]
-                got = rp.run([rest + c for c in cand] or [[]])
+                raw = [(q, full, [(x, t, me) for x, t in c]) for q, full, c in raw if a.logs or not c[0][1].startswith('log')]
+                if a.screen and raw:
+                    # each family's fullest on the short recording, then all of the best three families, and only the best six on everything
+                    short = lambda l: [g[0] for g in rp.run([rest] + [rest + c for _, _, c in l], [a.screen])]
+                    lead = [x for x in raw if x[1]]
+                    base_, *got = short(lead)
+                    best3 = [lead[i][0] for i in sorted(range(len(lead)), key=lambda i: got[i])[:3] if got[i] < base_]
+                    raw = [x for x in raw if x[0] in best3]
+                    if len(raw) > 6:
+                        _, *got = short(raw)
+                        raw = [raw[i] for i in sorted(range(len(raw)), key=lambda i: got[i])[:6]]
+                cand = [c for _, _, c in raw]
                 if not cand:
                     continue
+                got = rp.run([rest + c for c in cand])
                 k = min(range(len(cand)), key=lambda k: got[k][0])
                 if cand[k][0][1].startswith('log'):      # how far ahead, how long a log
                     w = cand[k][0][1].split()
@@ -302,29 +330,40 @@ def main():
                     tried[me] = s
                     save(rules)
                     print('  %s %s %-26s %-60s %+.2f %%' % (s['func'], s['pc'], s['insn'], ' + '.join(t for _, t, _ in cand[k])[:60], 100 * gain / start))
-            # each rule and each line against all the others
+            # Each rule and each line against all the others. What costs next to nothing goes, all of it at once, one line a rule (ac1-nx: one
+            # at a time was a pass for every line); half as many while together they cost more than each may alone.
+            allowed = 0.1 * a.least * start
             while rules:
-                cut = [rules[:k] + rules[k + 1:] for k in range(len(rules))]
-                for k, r in enumerate(rules):
-                    for j in range(len(r[1].split())):
-                        t = without(r[1], j)
-                        if t:
-                            cut.append(rules[:k] + [(r[0], t, r[2])] + rules[k + 1:])
-                got = rp.run(cut)
-                k = min(range(len(cut)), key=lambda k: got[k][0])
-                if got[k][0] > best + 0.1 * a.least * start:
+                cuts = [(k, None) for k in range(len(rules))]
+                cuts += [(k, t) for k, r in enumerate(rules) for t in (without(r[1], j) for j in range(len(r[1].split()))) if t]
+
+                def left(some):
+                    new = dict(some)
+                    return [(r[0], new[k], r[2]) if k in new else r for k, r in enumerate(rules) if not (k in new and new[k] is None)]
+                got = rp.run([left([c]) for c in cuts])
+                pick = {}
+                for i in sorted((i for i in range(len(cuts)) if got[i][0] <= best + allowed), key=lambda i: got[i][0]):
+                    pick.setdefault(cuts[i][0], cuts[i])
+                pick = list(pick.values())
+                if not pick:
                     break
-                rules, best = cut[k], got[k][0]
-            save(rules)
+                many = []
+                while not many or many[-1] > 1:
+                    many.append((many[-1] + 1) // 2 if many else len(pick))
+                got = rp.run([left(pick[:n]) for n in many])
+                k = next((k for k, n in enumerate(many) if got[k][0] <= best + n * allowed), len(many) - 1)
+                rules, best = left(pick[:many[k]]), got[k][0]
+                save(rules)
             print('round %d: %d rules, %.2f %% of the cycles gone (%d sets tried)' % (turn + 1, len(rules), 100 * (start - best) / start, rp.n))
             if before - best < a.least * start:
                 break
-        pc = {number[s['path'], s['line']]: s for s in S if (s['path'], s['line']) in number}
+        pc = {number[k]: {'pc': '%08X' % x} for x, k in at.items() if k in number}      # (a place of --start may not come in a short recording)
+        pc.update((number[s['path'], s['line']], s) for s in S if s['pc'] and (s['path'], s['line']) in number)
         rp.model = model.split()      # the judge sees every thread
         final = rp.run([[]] + [rules] + [rules[:k] + rules[k + 1:] for k in range(len(rules))], test)
         base, full = final[0], final[1]
         with open(a.out, 'w', encoding='utf-8', newline='\n') as f:
-            f.write('# Prefetch rules (tools/prefetch_ahead.py), found by tools/prefetch_tune.py on a trace of this game.\n')
+            f.write('# Prefetch rules (tools/prefetch_ahead.py), found by tools/prefetch_tune.py on a trace of this game.\n' + where_objects)
             order = sorted(range(len(rules)), key=lambda k: -final[2 + k][0])
             for k in order:
                 x, t, _ = rules[k]

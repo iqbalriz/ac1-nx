@@ -3,11 +3,14 @@
 // many cycles each thread would take. A second a set and a core, so tools/prefetch_tune.py can try thousands.
 //
 //   clang++ -std=c++23 -O3 -Iapp/src -Isdk/include tools/miss_replay.cpp -o miss_replay.exe
-//   miss_replay TRACE.bin [TRACE.bin ...] --sets SETS [--ways 6] [--memory 160] [--l2 21] [--window 16] [--snoop 40] [--fills 10] [--far 8] [--warm 0.4] [--jobs 16] [--loads SITE,SITE,...] [--drop THREAD,...] [--no-trail THREAD,...] [--far-mode 0|1|2]
+//   miss_replay TRACE.bin [TRACE.bin ...] --sets SETS [--ways 6] [--memory 160] [--l2 21] [--window 16] [--snoop 40] [--fills 10] [--far 8] [--warm 0.4] [--jobs 16] [--loads SITE,SITE,...] [--drop THREAD,...] [--no-trail THREAD,...] [--far-mode 0|1|2] [--objects A0000000-FFD00000]
+//       TRACE.bin@20-60: only that part of the recording (percent), so one recording can be tuned on and judged on
 //       a line a set: name, all cycles, the lines from the memory, and each thread's: cycles, those it waited for loads, for prefetches, its prefetches
 //   miss_replay TRACE.bin [TRACE.bin ...] --sets SETS --census SITES OUT           the first set's waits, as the live census writes them
 //   in --serve also "mine|WAITS|OUT": WAITS names sites that wait (a number each); OUT gets what told their addresses beforehand:
 //       "<waiting site> <earlier site> a|v <distance> <of 1000 waits> <accesses earlier>" (a: from its address, v: from the word it got)
+//       and, for a wait behind a pointer, what told where that pointer lies: "... p|q <distance> <of 1000 waits> <accesses earlier> <offset>"
+//       (p: from its address, q: from the word it got; the offset: of the wait behind the pointer)
 //   miss_replay TRACE.bin [TRACE.bin ...] --serve        the traces stay loaded: sets on the standard input, then a line "go" (their
 //       lines, then "done") or "census|SITES|OUT" (the first set's), again and again (tools/prefetch_tune.py)
 //
@@ -47,8 +50,9 @@ struct Rule {
   int place = 0;      // in its set
   std::vector<std::pair<int, bool>> off;  // the offset, into the L2 only
 };
-// Where a look-ahead follows a guess (tools/prefetch_ahead.py, rex_pf_object_).
-static bool Object(uint32_t p) { return p - 0xA0000000u < 0x5FD00000u && (p & 3) == 0; }
+// Where a look-ahead follows a guess (tools/prefetch_ahead.py, rex_pf_object_; --objects: a rule file's `objects` line).
+static uint32_t g_objects = 0xA0000000u, g_objects_size = 0x5FD00000u;
+static bool Object(uint32_t p) { return p - g_objects < g_objects_size && (p & 3) == 0; }
 // Port 799: each site's own work before its access (sixteenths of a cycle) and its instructions, from a core table: lines
 // "SITE SIXTEENTHS INSTRUCTIONS" (--core-table for every set, or a set's own line "core FILE").
 struct CoreTable {
@@ -150,6 +154,8 @@ struct Result {
 // last accesses are kept; at a wait of one of the asked sites the distance from each of them to the missing address is counted,
 // from its own address and from the word it loaded. A distance that comes again and again is a rule: "ahead" or "lines" at that
 // earlier place, in another function as a rule, where the object was touched or its pointer read long before.
+// ac1-nx (2026-12-26): the same for the place the missing address's pointer was loaded from: an object known early whose field
+// points to the late line ("array" with a distance for a step, or "list", at the earlier access).
 struct Mine {
   struct Seen {
     uint32_t count = 0;
@@ -157,7 +163,7 @@ struct Mine {
   };
   struct Wait {
     uint32_t n = 0, samples = 0, all = 0;  // this trace's waits and samples; all traces' samples
-    std::unordered_map<uint64_t, Seen> by;  // the earlier site (20 bits), which kind, the distance
+    std::unordered_map<uint64_t, Seen> by;  // Key()'s: the earlier site, which kind, the distance, the offset behind the pointer
   };
   static constexpr uint32_t kBack = 1024, kSamples = 384;
   std::unordered_map<uint32_t, Wait> waits;
@@ -168,6 +174,7 @@ struct Mine {
   std::unique_ptr<Ring> rings[256];
   std::vector<uint32_t> mark;  // by site: the last wait that met it, so only its latest access counts
   uint32_t stamp = 0;
+  static uint64_t Key(uint32_t from, uint32_t kind, int32_t d, uint32_t off) { return uint64_t(from) << 32 | kind << 30 | off << 18 | uint32_t(d + 65536); }
 
   void Access(uint32_t th, uint32_t site, uint32_t ea, uint32_t value) {
     if (!rings[th]) rings[th] = std::make_unique<Ring>();
@@ -184,21 +191,26 @@ struct Mine {
     ++w.all;
     ++stamp;
     const Ring& r = *rings[th];
+    uint32_t up = 0, off = 0;  // where the pointer it goes through was loaded, and how far behind the pointer it is
     for (uint32_t back = 1; back <= std::min(r.n, kBack); ++back) {
       const uint32_t k = (r.n - back) & (kBack - 1), from = r.site[k];
       if (from >= mark.size()) mark.resize(from + 4096);
+      if (!up && r.value[k] >= 0x10000u && ea - r.value[k] < 4096u) up = r.ea[k], off = ea - r.value[k];
       if (mark[from] == stamp) continue;
       mark[from] = stamp;
       if (back < 12) continue;  // too late to help
-      const auto Add = [&](uint32_t at, uint64_t kind) {
-        const int32_t d = int32_t(ea - at);
-        if (d <= -65000 || d >= 65000) return;
-        Seen& s = w.by[uint64_t(from) << 32 | kind << 31 | uint32_t(d + 65536)];
+      const auto Add = [&](uint32_t to, uint32_t at, uint32_t kind, int32_t most) {
+        const int32_t d = int32_t(to - at);
+        if (d <= -most || d >= most) return;
+        Seen& s = w.by[Key(from, kind, d, kind & 2 ? off : 0)];
         ++s.count;
         s.lead += back;
       };
-      Add(r.ea[k], 0);
-      if (r.value[k] >= 0x10000u) Add(r.value[k], 1);
+      Add(ea, r.ea[k], 0, 65000);
+      if (r.value[k] >= 0x10000u) Add(ea, r.value[k], 1, 65000);
+      if (!up || up == r.ea[k]) continue;
+      if (((up ^ r.ea[k]) >> 12) == 0) Add(up, r.ea[k], 2, 4096);  // (an array rule stays on its page)
+      if (r.value[k] >= 0x10000u) Add(up, r.value[k], 3, 4096);
     }
     if ((w.all & 31) == 0) std::erase_if(w.by, [&](const auto& x) { return x.second.count * 12 < w.all; });
   }
@@ -381,10 +393,16 @@ static void Run(const std::vector<Access>& trace, const Values& values, uint32_t
         else if (g_far_mode == 1) ++t.prefetches, t.cycles += kPrefetchCost;
         else t.PrefetchFar(*l2, p + uint32_t(off), when);
     };
-    const auto Read = [&](uint32_t ea, uint64_t from) {  // the look-ahead's own load, its swap, its test
+    // The look-ahead's own load, its swap, its test. Rules of one place that begin alike read a word once (REX_PF_WALK).
+    uint32_t read = 0, read_ea[16];
+    uint64_t read_ready[16];
+    const auto Read = [&](uint32_t ea, uint64_t from) {
+      for (uint32_t k = 0; k < read; ++k)
+        if (read_ea[k] == ea) return read_ready[k];
       t.cycles += 5;     // seven instructions: the tests, the swap, the sum
       const auto x = t.Access(*l2, none, ea, from);
       if (t.IsLate(x.ready)) t.Wait(x.ready, {});
+      if (read < 16) read_ea[read] = ea, read_ready[read++] = x.ready;
       return x.ready;
     };
     for (const Rule* r : at[site])
@@ -649,6 +667,11 @@ int main(int argc, char** argv) {
       }
       std::fclose(f);
     }
+    else if (a == "--objects") {
+      unsigned from, end;
+      if (std::sscanf(argv[++k], "%x-%x", &from, &end) != 2 || end <= from) return std::fprintf(stderr, "--objects FROM-END, two hexadecimal addresses\n"), 1;
+      g_objects = from, g_objects_size = end - from;
+    }
     else if (a == "--ways") ways = std::atoi(argv[++k]);
     else if (a == "--memory") kMemoryCycles = uint64_t(std::atoi(argv[++k]));
     else if (a == "--l2") kL2Cycles = uint64_t(std::atoi(argv[++k]));
@@ -715,7 +738,10 @@ int main(int argc, char** argv) {
     std::vector<std::thread> loaders;
     for (size_t k = 0; k < traces.size(); ++k)
       loaders.emplace_back([&, k] {
-        std::FILE* f = std::fopen(traces[k], "rb");
+        std::string name = traces[k];
+        int first = 0, last = 100;
+        if (const size_t part = name.rfind('@'); part != name.npos && std::sscanf(name.c_str() + part, "@%d-%d", &first, &last) == 2) name.resize(part);
+        std::FILE* f = std::fopen(name.c_str(), "rb");
         if (!f) { missing[k] = 1; return; }
         std::fseek(f, 0, SEEK_END);
 #if defined(_WIN32)
@@ -723,8 +749,13 @@ int main(int argc, char** argv) {
 #else
         const long long size = ftell(f);
 #endif
-        std::rewind(f);
-        in[k].resize(size_t(size) / sizeof(Access));
+        const auto At = [&](int percent) { return size / (long long)sizeof(Access) * std::clamp(percent, 0, 100) / 100; };
+#if defined(_WIN32)
+        _fseeki64(f, At(first) * (long long)sizeof(Access), SEEK_SET);
+#else
+        std::fseek(f, long(At(first) * (long long)sizeof(Access)), SEEK_SET);
+#endif
+        in[k].resize(size_t(std::max(0ll, At(last) - At(first))));
         in[k].resize(std::fread(in[k].data(), sizeof(Access), in[k].size(), f));
         std::fclose(f);
         for (const Access& a : in[k]) most[k] = std::max(most[k], a.what & 0xFFFFFu);
@@ -790,9 +821,11 @@ int main(int argc, char** argv) {
     if (!f) return 1;
     for (const auto& [site, w] : m.waits)
       for (const auto& [key, s] : w.by)
-        if (w.all >= 24 && s.count * 5 >= w.all)
-          std::fprintf(f, "%u %u %c %d %u %llu\n", site, uint32_t(key >> 32), key >> 31 & 1 ? 'v' : 'a', int(uint32_t(key) & 0x7FFFFFFF) - 65536,
-                       s.count * 1000 / w.all, (unsigned long long)(s.lead / s.count));
+        if (const uint32_t kind = uint32_t(key) >> 30; w.all >= 24 && s.count * 5 >= w.all) {
+          std::fprintf(f, "%u %u %c %d %u %llu", site, uint32_t(key >> 32), "avpq"[kind], int(uint32_t(key) & 0x3FFFF) - 65536, s.count * 1000 / w.all,
+                       (unsigned long long)(s.lead / s.count));
+          std::fprintf(f, kind & 2 ? " %u\n" : "\n", uint32_t(key) >> 18 & 0xFFF);
+        }
     std::fclose(f);
     return 0;
   };

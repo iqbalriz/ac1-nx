@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import prefetch_ahead as pa  # noqa: E402
 
-CLANG = 'C:/devkitPro/msys2/clang64/bin/clang++.exe'
+CLANG = next((p for p in ('C:/devkitPro/msys2/clang64/bin/clang++.exe', 'C:/Program Files/LLVM/bin/clang++.exe') if os.path.isfile(p)), 'clang++')
 CODE = r'''DEFINE_REX_FUNC(sub_82001000) {
 	// lwz r11,20(r29)
 	r11.u64 = REX_LOAD_D_U32(r29.u32, 20);

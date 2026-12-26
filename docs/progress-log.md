@@ -326,3 +326,15 @@
   - 1,900 pipelines were built at their first draw in the walk (4.5 s in all, 39 ms a second at worst), 169 shader variants compiled in the background, nearly
     all in the first minute: first visits, to be covered by the lists of the release.
   - No error, no crash; the bones waited at most 12 ms.
+  - The player's word on the walk (even? sound? anything wrong, late, too empty or too soft?): "All fine".
+- 2026-12-26, day: the next version, for more room with the full crowd and fewer late frames (goal: 30 fps in the town at normal clocks).
+  - Where the time goes (run 5, 54 people): about half of the game's own code time is waiting at loads; 3.2 to 3.7 ms a frame of the
+    game threads are changes of the flush mode (docs/ac1-any-mode.md); the slow frames are physics.
+  - Written by hand, each against the game's own code with 0 differences on the PC and, with the console's compiler, under qemu:
+    the capsule and mesh tests, the animation tracks, the sampler states, the state reset, the bones of skinned meshes.
+  - Recorder and render thread: only what changed is compared, stored and made again.
+  - The hidden-object queries are answered at once from a table without locks (`ac1_query_direct`).
+  - 36 functions no longer switch the flush mode: 122 switches gone from their code, no other function changed.
+  - The game reads the clock itself; the timer that copied it 1,000 times a second now runs 20 times.
+  - Pacing: a late frame's delay is made up in the next ones (`ac1_limiter_keep_time`).
+  - Not yet run on the console: no speed is known.

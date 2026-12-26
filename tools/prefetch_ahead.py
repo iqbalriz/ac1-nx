@@ -26,6 +26,9 @@ game's own: app/src/cpu/hot/prefetch_ahead.txt, a line a rule, by the address of
                                                   objects that came after it (port 787): an object's lines without a prefetch on
                                                   the game's own core. At most 15 fans a game, 15 lines each
     <address> path2 <step> <f1> <f2> <offset> ... and so on from there: the pointer at <f2> behind the one at <f1>; path3 too
+    objects <from> <end>                          no rule: where this game's objects lie (hexadecimal addresses; without the line
+                                                  the physical views, A0000000 FFD00000). list, via and the paths follow a
+                                                  pointer only into it
 
 An offset with an f behind it (2032f) goes into the L2 cache only. The A57 has six line fill buffers for its L1 cache, and
 a prefetch that finds them full waits: of ten lines asked for at once, the last ones stood there for 3 % of Beautiful
@@ -37,7 +40,8 @@ overwrite its own index, and it reads the page of the next entry either way), so
 them too. A prefetch is a hint: it changes no guest state and cannot fault. The look-ahead itself reads guest memory once
 more than the game does, through an address that is a guess: an array's entry behind its last one is anything. (Build B7,
 2026-12-13: such an entry held 0xFFE2C3A2, its field was read, and the game ended there.) So a guess is followed only where
-a guest object can lie (aligned, 0xA0000000 to 0xFFCFFFFF, what the physical views can hold), and on the Switch its read is
+a guest object can lie (aligned, 0xA0000000 to 0xFFCFFFFF, what the physical views can hold, or what the rules' `objects` line
+says: Assassin's Creed has its objects in the virtual heap at 0x40000000, ac1-nx 2026-12-26), and on the Switch its read is
 one the exception handler knows (rex_pf_peek_, the table rex_spec_load; sdk/src/core/exception_handler_switch.cpp): if
 it faults, it gets 0 and the program goes on, with no page committed for it. Elsewhere `list` and `via` read nothing. A value
 the look-ahead gets is used as a prefetch's address and for nothing else.
@@ -115,14 +119,18 @@ template <class... O>
   const uint8_t* const host = (const uint8_t*)REX_RAW_ADDR(p);
   (rex_pf_one_(base, p, host, off), ...);
 }
-// Where a guest object can lie: the physical views (the last one ends at 0xFFD00000).
-[[gnu::always_inline]] static inline bool rex_pf_object_(u32 p) { return p - 0xA0000000u < 0x5FD00000u && (p & 3u) == 0; }
+// Where a guest object can lie: the physical views (the last one ends at 0xFFD00000), or what the rules' `objects` line says.
+#if !defined(REX_PF_OBJECTS)
+#define REX_PF_OBJECTS 0xA0000000u
+#define REX_PF_OBJECTS_END 0xFFD00000u
+#endif
+[[gnu::always_inline]] static inline bool rex_pf_object_(u32 p) { return p - REX_PF_OBJECTS < REX_PF_OBJECTS_END - REX_PF_OBJECTS && (p & 3u) == 0; }
 // A word read through a guess: 0 where it cannot be read (the exception handler finds the load in the table).
 [[gnu::always_inline]] static inline u32 rex_pf_peek_(const uint8_t* base, u32 ea) {
 #if defined(REX_PF_PEEK_NONE) && defined(__aarch64__)  // ac1-nx (CMake RENUT_PREFETCH_PEEK=OFF): PGO training in the emulator: every branch, no read
   (void)base;
   u32 v;
-  __asm__("mov %w0, #0xA0" : "=r"(v) : "r"(ea));      // 0xA0000000 to the caller: rex_pf_object_ says yes, the prefetch asks for the views' first page
+  __asm__("mov %w0, %1" : "=r"(v) : "i"(REX_PF_OBJECTS >> 24), "r"(ea));  // the first address of the objects' range to the caller: rex_pf_object_ says yes, the prefetch asks for its first page
   return __builtin_bswap32(v);
 #elif defined(__SWITCH__) && defined(__aarch64__) && !defined(RENUT_MISS_CENSUS)
   u32 v;
@@ -348,9 +356,9 @@ def number(x, far):
     return int(x, 0)
 
 
-def block(rules, groups=None):
+def block(rules, groups=None, objects=None):
     """The pch's text: the macros, and each rule's own for the hand natives (the first rule of an address that takes the
-    loaded pointer; an array's needs the address it was loaded from)."""
+    loaded pointer; an array's needs the address it was loaded from). objects: load_objects()'s."""
     sites = []
     for at in sorted(rules):
         for kind, num in rules[at]:
@@ -374,7 +382,8 @@ def block(rules, groups=None):
                 sites.append('#define REX_PF_SITE_%08X(p) REX_PF_%s((p), 0x%08Xu, %s)\n' % (at, kind.upper(), at, ', '.join(map(spell, num))))
                 break
     sites += ab_groups(groups or {})
-    return BLOCK[:-len(END)] + ''.join(sites) + END
+    where = '#define REX_PF_OBJECTS 0x%08Xu\n#define REX_PF_OBJECTS_END 0x%08Xu\n' % objects if objects else ''
+    return MARKER + where + BLOCK[len(MARKER):-len(END)] + ''.join(sites) + END
 
 
 def load_groups(path):
@@ -430,11 +439,27 @@ def fan_fits(offsets):
     return all(len(r) <= FAN_LINES and min(r) >= -128 and max(r) <= 127 for r in rows)
 
 
+def load_objects(path):
+    """The rules' `objects` line: the first address of the range a look-ahead follows a pointer into, and its end; None without one."""
+    found = None
+    for n, raw in enumerate(open(path, encoding='utf-8'), 1) if os.path.isfile(path) else ():
+        q = raw.split('#')[0].split()
+        if not q or q[0] != 'objects':
+            continue
+        try:
+            assert not found and len(q) == 3
+            found = int(q[1], 16), int(q[2], 16)
+            assert 0 < found[0] < found[1] <= 0xFFD00000 and not found[0] & 0xFFFFFF       # (rex_pf_peek_'s stand-in is a byte)
+        except (ValueError, AssertionError):
+            sys.exit(f'prefetch_ahead: {os.path.basename(path)}:{n}: not a range of objects: {raw.strip()}')
+    return found
+
+
 def load_rules(path):
     rules = {}
     for n, raw in enumerate(open(path, encoding='utf-8'), 1):
         q = raw.split('#')[0].split()
-        if not q:
+        if not q or q[0] == 'objects':
             continue
         try:
             at, kind = int(q[0], 16), q[1]
@@ -602,7 +627,7 @@ def one(text, rules, done, off):
 TUNE = re.compile(r'^(\t*REX_PF_(LINES|AHEAD|TRAIL|FAN|LIST|LOG|LOGAT|ARRAY|REL|VIA|PATH2|PATH3)\(.*?, 0x([0-9A-F]{8})u, )[^()]*\);\s*$')
 
 
-def retune(gen, rules):
+def retune(gen, rules, objects=None):
     """The numbers of the rules changed in code that is already processed (the copies too): a rule's statements get the
     rule's new offsets, or go when the rule is gone. A new address needs the whole of tools/post_codegen.py."""
     seen, changed = set(), 0
@@ -628,7 +653,7 @@ def retune(gen, rules):
         if new != old:
             open(path, 'w', encoding='utf-8', newline='').write(new)
             changed += 1
-    write_pch(gen, block(rules, load_groups(os.path.join(os.path.dirname(RULES), 'prefetch_ab.txt'))))
+    write_pch(gen, block(rules, load_groups(os.path.join(os.path.dirname(RULES), 'prefetch_ab.txt')), objects))
     more = sorted(set(rules) - seen)
     print('prefetch_ahead: %d rules\' statements set in %d files%s' % (
         len(set(rules) & seen), changed, '; not there yet (run post_codegen.py): ' + ', '.join('%08X' % x for x in more) if more else ''))
@@ -644,7 +669,7 @@ def main():
     ap.add_argument('--retune', action='store_true', help="change the rules' numbers in processed code")
     a = ap.parse_args()
     if a.retune:
-        return retune(a.gen, load_rules(a.rules))
+        return retune(a.gen, load_rules(a.rules), load_objects(a.rules))
     off = a.restore or os.environ.get('RENUT_PREFETCH_AHEAD', '1') == '0' or not os.path.isfile(a.rules)
     rules, done = {} if off else load_rules(a.rules), set()
     for path in sorted(glob.glob(os.path.join(a.gen, '*_recomp.*.cpp'))):
@@ -654,7 +679,7 @@ def main():
         new = one(old, rules, done, off)
         if new != old and not a.check:
             open(path, 'w', encoding='utf-8', newline='').write(new)
-    write_pch(a.gen, '' if a.restore else block(rules, load_groups(os.path.join(os.path.dirname(a.rules), 'prefetch_ab.txt'))), a.check)
+    write_pch(a.gen, '' if a.restore else block(rules, load_groups(os.path.join(os.path.dirname(a.rules), 'prefetch_ab.txt')), None if off else load_objects(a.rules)), a.check)
     gone = sorted(set(rules) - done)
     if gone:
         print('prefetch_ahead: no plain load (a 32-bit one, but for ahead) at ' + ', '.join('%08X' % x for x in gone))
