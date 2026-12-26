@@ -381,3 +381,15 @@
   - Images ready 1 / 2 / 3 refreshes after the one before: 8.3 / 83.1 / 8.5 %. With `ac1_display_note_at_queue` (c558d5b4) the count is right for the first time ("present -> display"
     28 to 35 ms, longer than the GPU's time; before, never over 16.7), so test K's 6.4 / 82.8 / 10.7 cannot be compared. One image in six is not held for two refreshes: the
     time of its own work crosses a refresh. Next: let the display hold each image two refreshes at the 30 cap (swap interval 2), in turns with 1.
+- 2026-12-26, evening: round 4, for the loading hitches and the picture's timing. The user's word on console test 6's walk: "All fine".
+  - **The unpacker by hand** (`ac1_hand_lzx`, 829D85E0 and 829D8D50, the two loops of XMemDecompress's LZX): 64 bits of the stream at a time, whole matches copied. `tools/tests/ac1_lzx_native` runs the
+    game's own XMemDecompress on pieces of the archives and compares both at every call: Data360_Masyaf 6,000 pieces whole and 6,000 damaged (190 MB), 90 seeds of two small archives
+    (some 230,000 calls), and the console compiler's code under qemu-aarch64: 0 different. 1.75 to 2.2 times as fast on the PC; the console's speed is not measured yet. Three faults were found on
+    the way and mended: a broken tree walked past the bits that count; an aligned offset takes up to 21 bits, not 17; code lengths over 16 (damaged data only) go to the game's own loop.
+  - **Even images** (`ac1_even_images`, off): at a cap of 30 each image stays for two refreshes at least (swap interval 2); after a late one the next goes with 1, so the wait does not grow.
+    The rule is `image_hold_rule.h`; in its test a town-like series of frames goes from 27 % uneven images to 0.01 %, for 14 ms more from the pad to the picture. Not run on the console yet.
+  - **Two small exact ones**: of the glow's nine read-backs a frame only the last of each address is written (`ac1_readback_last_only`, render thread, estimated 0.35 to 0.55 ms); below 720 lines the HUD's depth is
+    cleared to the value the scene's was just cleared to and not drawn from it (`ac1_ui_depth_clear`, GPU, 0.55 to 0.70 ms measured for the draw).
+  - **The settings of tests 5 and 6 are the console's own now** (`app/ac1_switch_defaults.toml`): the exact ones (display sync, no warm helper, narrowed marks, joined clears) and the ones that change the picture
+    (the crowd by the frame rate, 576 lines handheld, far shadows and the hidden test every third frame). The cap stays "60" until the user decides.
+  - Left out: gpu-1 (0.3 ms at 576 lines for a delicate proof), rec-7 (0.05 to 0.2 ms; a fault in its memory order could not be seen on the PC).

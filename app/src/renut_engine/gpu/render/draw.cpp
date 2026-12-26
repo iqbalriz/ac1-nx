@@ -26109,7 +26109,18 @@ struct LevelReadback {
   u32 guest_pa, guest_bytes, offset, host_width, host_height, width, height, x, y, pitch, endian, level;
   plume::RenderFormat format;
   bool tiled, swap_red_blue;
+  // ac1-nx (2026-12-26): whether 'later' writes every byte this one does (the same texels of the same storage).
+  bool CoveredBy(const LevelReadback &later) const {
+    return guest_pa == later.guest_pa && guest_bytes == later.guest_bytes && width == later.width && height == later.height &&
+           x == later.x && y == later.y && pitch == later.pitch && tiled == later.tiled;
+  }
 };
+// ac1-nx (2026-12-26): Assassin's Creed's glow resolves three images (80x45, 40x22, 20x11) three times a frame, each time to the
+// same address: nine images written out a texel at a time, six of them only to be written over in the same call.
+REXCVAR_DEFINE_BOOL(ac1_readback_last_only, true, "AC1/Enhancements",
+                    "Of a frame's small resolves read back to the same guest texels (nier_resolve_level_readback) only the last is "
+                    "written to guest memory: the others would be written over in the same call. false: all of them")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 constexpr u32 kLevelReadbackSide = 128, kLevelReadbackStride = kLevelReadbackSide * kLevelReadbackSide * 8,
               kLevelReadbackCount = 16, kLevelReadbackGuestBytes = 16 * 1024;
 std::vector<LevelReadback> g_level_readbacks[kFramesInFlight];
@@ -26196,11 +26207,16 @@ void CompleteLevelReadbacksLocked(uint32_t slot) {
   plume::RenderBuffer *buffer = g_level_readback_buffer[slot];
   const plume::RenderRange range(0, uint64_t(kLevelReadbackStride) * kLevelReadbackCount);
   if (const auto *data = buffer ? static_cast<const u8 *>(buffer->map(0, &range)) : nullptr) {
+    const bool last_only = REXCVAR_GET(ac1_readback_last_only);
     for (const LevelReadback &r : list) {
       u8 *guest = GuestPhysicalPtr<u8>(r.guest_pa);
       if (!guest)
         continue;
+      if (last_only &&
+          std::any_of(&r + 1, std::as_const(list).data() + list.size(), [&r](const LevelReadback &later) { return r.CoveredBy(later); }))
+        continue;  // ac1-nx (2026-12-26)
       const u32 texel_bytes = LevelReadbackTexelBytes(r.format);
+      const bool same_width = r.width == r.host_width;  // ac1-nx: then (2x + 1) w / 2w is x, without a division a texel
       u32 first = 0, outside = 0;
       // ac1-nx (2026-12-23): the host's row is copied to the stack first. On the Switch the read-back buffer is not in the
       // CPU's cache, and a load a texel (4,700 a frame in Assassin's Creed: 80x45, 40x22 and 20x11) cost the render
@@ -26215,7 +26231,7 @@ void CompleteLevelReadbacksLocked(uint32_t slot) {
           row_y = hy;
         }
         for (u32 x = 0; x < r.width; ++x) {
-          const u32 hx = std::min(r.host_width - 1, (2 * x + 1) * r.host_width / (2 * r.width));
+          const u32 hx = same_width ? x : std::min(r.host_width - 1, (2 * x + 1) * r.host_width / (2 * r.width));
           const u8 *t = row + hx * texel_bytes;
           u8 c[4];
           if (texel_bytes == 8) {

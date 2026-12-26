@@ -414,6 +414,13 @@ bool UiDepthCopyLocked(plume::RenderFramebuffer *fb, plume::RenderFormat depth_f
   return true;
 }
 
+// ac1-nx (2026-12-26): Assassin's Creed clears the scene's depth whole right before its HUD, and the pass below then drew that one
+// value into every pixel of the UI's depth (0.55 to 0.70 ms of the console's GPU at 576 lines).
+REXCVAR_DEFINE_BOOL(ac1_ui_depth_clear, true, "AC1/Enhancements",
+                    "Below the UI's own resolution: when the scene's depth holds nothing but its last whole clear, the UI's depth is "
+                    "cleared to that value and not drawn from it (the same values). false: always drawn")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
 HostSurface *UiDepthPassLocked(HostSurface *depth, bool begin, const plume::RenderRect *rects, uint32_t rect_count) {
   VideoState &s = State();
   UiScalePass &p = g_pass;
@@ -440,7 +447,10 @@ HostSurface *UiDepthPassLocked(HostSurface *depth, bool begin, const plume::Rend
   plume::RenderCommandList *cmd = s.command_list;
   plume::RenderTextureBarrier barriers[2];
   uint32_t count = 0;
-  if (depth->layout != plume::RenderTextureLayout::SHADER_READ) {
+  // ac1-nx (2026-12-26): one value everywhere (ClearTargets' own knowledge of it: the image and its writes since).
+  const bool one_value = begin && !rects && depth->clear_depth_known && depth->clear_generation == depth->generation &&
+                         depth->clear_writes == depth->writes && REXCVAR_GET(ac1_ui_depth_clear);
+  if (!one_value && depth->layout != plume::RenderTextureLayout::SHADER_READ) {
     barriers[count++] = plume::RenderTextureBarrier(depth->texture.get(), plume::RenderTextureLayout::SHADER_READ);
     depth->layout = plume::RenderTextureLayout::SHADER_READ;
   }
@@ -450,6 +460,18 @@ HostSurface *UiDepthPassLocked(HostSurface *depth, bool begin, const plume::Rend
   }
   if (count)
     cmd->barriers(plume::RenderBarrierStage::GRAPHICS, nullptr, 0, barriers, count);
+  if (one_value) {
+    static bool logged = false;
+    if (!std::exchange(logged, true))
+      RGPU_INFO("[renut] UI depth: cleared to the scene's one value {} (ac1_ui_depth_clear)", depth->clear_depth);
+    cmd->setFramebuffer(p.depth_framebuffer.get());
+    cmd->clearDepthStencil(true, plume::RenderFormatIsStencil(ui->format), depth->clear_depth, 0);
+    ++ui->writes;
+    ui->write_seq = ++g_surface_write_seq;
+    RedirectDepthToUiLocked();
+    banjo::renut_gpu::CountUiDepth(true);
+    return ui;
+  }
   const uint32_t source_width = depth->scale.Size(depth->width);
   const uint32_t source_height = depth->scale.Size(depth->height);
   const uint32_t width = ui->scale.Size(ui->width);
