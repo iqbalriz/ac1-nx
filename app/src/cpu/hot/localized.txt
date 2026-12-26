@@ -27,3 +27,6 @@
 82137188 A texture stage's sampler states (hand-written native)
 827E05D8 The loop over the texture stages (hand-written native)
 821334D0 D3D's state block set back (hand-written native)
+# ac1-nx (2026-12-26): the hooks of the unpacker's natives (hand.txt).
+829D85E0 XMemDecompress's LZX, a verbatim block (hand-written native)
+829D8D50 The same with aligned offsets (hand-written native)
