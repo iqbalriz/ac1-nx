@@ -288,6 +288,24 @@ bool RsIdWaysOn_slow_() {
   static const bool on = REXCVAR_GET(deadpool_rs_id_4way);
   return ::banjo::renut_gpu::DrawSwitchFill(::banjo::renut_gpu::kDsRsIdWays, on);
 }
+// ac1-nx (2026-12-26): at half of a town's 2,200 draws a frame a field says that the device's packets moved, and
+// answers were made again whose own words had not. A bit an answer, taken over once a frame
+// (AdvanceStreamCacheFrameLocked), so that one run can compare them. deko3d only, as the fast draw is.
+REXCVAR_DEFINE_INT32(ac1_render_keeps, 31, "AC1/Enhancements",
+                     "Renut's renderer on deko3d (exact), a sum of what a draw takes from the draws before it: 1 the "
+                     "viewport while the words it is made from are the same; 2 a render state's number when it is one "
+                     "of the last three states of the same targets; 4 the bools and loop constants until they change; "
+                     "8 a vertex buffer's kept answer for every shader of its layout, not only the one that found it; "
+                     "16 the shaders' spec answers for every base index that is not 0. 0: as before")
+    .range(0, 31)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DECLARE(bool, renut_color_info_epoch);  // render/surfaces.cpp
+enum : uint32_t { kKeepViewport = 1, kKeepStateNumber = 2, kKeepBools = 4, kKeepGeometry = 8, kKeepBaseIndex = 16 };
+static struct alignas(64) RenderKeeps {
+  uint32_t on = 0;     // the bits as this frame uses them
+  uint32_t tiles = 0;  // one more whenever the tiles are set (SetTilesLocked)
+  uint64_t viewports = 0, states = 0, bools = 0, geometry = 0;  // the 10 s line's
+} g_keeps;
 // renut-ultimate (2026-11-16, port 145; tw2de_nx's, off by default at the user's word): FetchFiltersOn below.
 REXCVAR_DEFINE_BOOL(banjo_renut_fetch_filters, false, "Banjo/Renut",
                     "tw2de_nx (exact, as the console samples): a texture is sampled with the filters its shader's fetch "
@@ -6889,6 +6907,9 @@ struct alignas(64) GeometryAnswer {
   u32 bytes = 0;
   u32 count = 0;  // a stream's source vertices (a draw's base is below), an index buffer's indices
   u32 proven = 0;  // banjo-nx (2026-10-28): g_flush_serial's low word when its copy was last proven through it
+  // ac1-nx (2026-12-26): a stream's: no vertex shader decided anything of it (the stride is the device's, in the
+  // object's key, and there was no kept export to read): any shader of the layout finds the same copy.
+  bool any_vs = false;
 };
 struct alignas(64) GeometryObject {
   u32 key[6] = {};
@@ -10819,6 +10840,7 @@ inline bool GeometryObjectsOn(int ab) {
 bool GeometryObjectsHit(const DrawCall &call, const ShaderRecord &vs, const u32 *shader_strides,
                         const HostVertexLayout &layout, uint64_t layout_hash, int64_t base, bool exports_pending,
                         const DrawResources &res, u32 active_mask, Geometry &g, CachedStream *copies[kMaxVertexStreams]) {
+  bool shared = false;
   for (u32 left = active_mask; left; left &= left - 1) {  // deadpool-nx: layout.used_mask with the key off
     const u32 stream = u32(std::countr_zero(left));
     if (!layout.streams[stream].used)
@@ -10826,9 +10848,13 @@ bool GeometryObjectsHit(const DrawCall &call, const ShaderRecord &vs, const u32 
     const GeometryObject *o = ((res.obj_mask >> stream) & 1) ? res.streams[stream] : nullptr;
     const GeometryAnswer *a = nullptr;
     if (o) {
+      // ac1-nx (2026-12-26): or another vertex shader's answer that holds for them all: a town draws one buffer with
+      // many shaders of one layout (234 in all, 11 layouts), and two answers by shader missed a quarter of its draws.
       for (const GeometryAnswer &k : o->answer) {
-        if (k.entry_gen == g_geometry_gen && k.vs == &vs && k.layout_hash == layout_hash && k.strides == shader_strides) {
+        if (k.entry_gen == g_geometry_gen && k.layout_hash == layout_hash && k.strides == shader_strides &&
+            (k.vs == &vs || (k.any_vs && (g_keeps.on & kKeepGeometry) && g_held_exports.empty()))) {
           a = &k;
+          shared |= k.vs != &vs;
           break;
         }
       }
@@ -10884,6 +10910,7 @@ bool GeometryObjectsHit(const DrawCall &call, const ShaderRecord &vs, const u32 
   g.whole_base = u32(base);
   g.whole = true;
   ++g_geo_hits;
+  g_keeps.geometry += shared;
   return true;
 }
 
@@ -11243,10 +11270,14 @@ bool WholeGeometryTry(const GuestDevice &device, const DrawCall &call, const Sha
       if (!o)
         continue;
       // The slot answering for this shader, layout and strides (an older answer for them), else the next one.
+      // ac1-nx (2026-12-26): for an answer of every shader, the slot of any such answer for this layout.
+      const bool any_vs = !shader_strides && (o->key[3] & 0xFFu) != 0 && g_held_exports.empty();
+      const bool by_layout = any_vs && (g_keeps.on & kKeepGeometry);
       u32 slot = o->next;
       for (u32 k = 0; k < 2; ++k) {
         const GeometryAnswer &old = o->answer[k];
-        if (old.vs == &vs && old.layout_hash == layout_hash && old.strides == shader_strides) {
+        if (old.layout_hash == layout_hash && old.strides == shader_strides &&
+            (old.vs == &vs || (by_layout && old.any_vs))) {
           slot = k;
           break;
         }
@@ -11258,6 +11289,7 @@ bool WholeGeometryTry(const GuestDevice &device, const DrawCall &call, const Sha
       a.entry_gen = g_geometry_gen;
       a.layout_hash = layout_hash;
       a.vs = &vs;
+      a.any_vs = any_vs;
       a.strides = shader_strides;
       a.guest = keys[i].guest;
       a.bytes = keys[i].count * keys[i].stride;
@@ -13044,7 +13076,8 @@ uint64_t g_spec_held = 0, g_spec_held_differ = 0;  // the 10 s line's (A/B 549)
   out[15] = sc.screen_space;
   std::memcpy(out + 16, &sc.depth_remap[0], 4);
   std::memcpy(out + 17, sc.pixel_origin, 8);  // ssasr-nx (2026-11-30, ssasr_gpu_pixel_origin_spec)
-  out[19] = sc.tessellation[3];               // ssasr-nx (2026-11-30, ssasr_gpu_base_index_spec)
+  // ssasr-nx (2026-11-30, ssasr_gpu_base_index_spec). ac1-nx (2026-12-26): as its one reader asks for it, 0 or not.
+  out[19] = (g_keeps.on & kKeepBaseIndex) ? u32(sc.tessellation[3] != 0) : sc.tessellation[3];
 }
 // pgr4-nx (2026-12-09, renut_step_inputs_kept, A/B 551): the texel step words made again only when their inputs moved.
 // A kept spec answer whose texture lines were written made the step words again to compare them with its own
@@ -16656,6 +16689,7 @@ void SetTilesLocked(const ClearRect *rects, u32 count) {
     RGPU_INFO("[tilelog] tiles {}:{}", count, line);
   }
   g_tiles.assign(rects, rects + (rects ? count : 0));
+  ++g_keeps.tiles;
 }
 
 u32 SetReplayPredicationLocked(u32 mask) {
@@ -17449,8 +17483,18 @@ struct FastState {
   // the key at key_spec_kp was last found to agree with (489's check by them, not the global g_spec_gen).
   const void *key_spec_keep = nullptr;
   uint64_t key_spec_answers = 0;
+  // ac1-nx (2026-12-26, ac1_render_keeps): whether view_words are what 'viewport' was made from, and how many of
+  // rs_kept hold (since the targets last changed). Both only between fast draws: a draw of DrawStateLocked's ends them.
+  bool view_words_valid = false;
+  u8 rs_kept_count = 0, rs_kept_next = 0;
   // pgr4-nx (2026-12-09): the arrays last (~3.4 KB), so the fields above, most of them read at every draw, are
   // contiguous (they were three groups split by these).
+  // ac1-nx (2026-12-26, ac1_render_keeps): the viewport's words (FastDrawLocked), the last render states' numbers.
+  alignas(64) uint64_t view_words[8] = {};
+  struct KeptState {
+    u32 rs[20] = {};  // RenderStateIdLocked's words
+    uint64_t id = 0;
+  } rs_kept[3];
   // pgr4-nx (2026-12-07, renut_texture_slot_chunks, A/B 483): the device bytes of the slots the last fill sampled
   // (their fetch constants and texture words, as stored; the slots: tex_bytes_mask).
   u8 tex_fetch_bytes[d3d::kTextureFetchSlots][24] = {};
@@ -18550,6 +18594,7 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
   // (pgr4-nx: kept apart, so 483 and 484 narrow no forced field; A/B 553: asked only when a window was given)
   const u32 forced_fields = FastForceAnySw() ? FastForceFields() : 0u;
   const u32 fields = chain.fields | forced_fields;  // culdcept-nx: banjo_renut_diag_fast_force
+  const u32 keeps = forced_fields ? 0u : g_keeps.on;  // ac1-nx (2026-12-26): ac1_render_keeps (none of a forced field)
   // banjo-nx (2026-10-28, per-draw night): the predication is one of the viewport's inputs below (the viewport is all
   // that reads it); A/B 61's off half sends the draw the full way as before.
   if ((fields & kFieldPredication) && ab == 61)
@@ -19357,12 +19402,19 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
     alpha_test_func = pk->alpha_test_func;
   } else if ((fields & (kFieldBools | kFieldViewPackets)) || entries_changed || depth_only != f.depth_only ||
              targets_changed || verify) {
-    const u8 *bools = reinterpret_cast<const u8 *>(&dev.m_Constants.VertexShaderB[0]);
+    // ac1-nx (2026-12-26): the bools and the loop constants only when their own field changed: the block has them as
+    // the draw before left them. What else comes here is the alpha test's.
+    static_assert(FieldsOfRange(u32(offsetof(d3d::Device, m_Constants) + offsetof(d3d::Constants, VertexShaderB)),
+                                u32(sizeof(d3d::Constants) - offsetof(d3d::Constants, VertexShaderB))) == kFieldBools);
+    const bool bools_new = (fields & kFieldBools) || !(keeps & kKeepBools);
     u32 booleans[8];
-    for (u32 i = 0; i < 8; ++i) {
-      u32 word;
-      std::memcpy(&word, bools + 4 * i, 4);
-      booleans[i] = __builtin_bswap32(word);
+    if (bools_new || verify) {
+      const u8 *bools = reinterpret_cast<const u8 *>(&dev.m_Constants.VertexShaderB[0]);
+      for (u32 i = 0; i < 8; ++i) {
+        u32 word;
+        std::memcpy(&word, bools + 4 * i, 4);
+        booleans[i] = __builtin_bswap32(word);
+      }
     }
     const u32 color_control = dev.m_ControlPacket.ColorControl;
     u32 func = (color_control & 8) ? (color_control & 7) : 7;
@@ -19380,8 +19432,17 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
       if (logged++ < 8)
         RGPU_WARN("banjo_renut_fast_draw_verify: the kept bools or alpha test differ from the device's");
     }
-    SetShared(sc, sc.booleans, booleans);
-    SetLoopConstants(sc, dev);  // halo3-nx
+    if (bools_new || verify) {
+      const u32 marked = bools_new ? 0u : std::exchange(g_sc_dirty, 0u);  // (the verify: a line marked now differed)
+      SetShared(sc, sc.booleans, booleans);
+      SetLoopConstants(sc, dev);  // halo3-nx
+      if (!bools_new && std::exchange(g_sc_dirty, g_sc_dirty | marked)) {
+        static uint32_t logged = 0;
+        if (logged++ < 8)
+          RGPU_WARN("ac1_render_keeps 4: the kept bools or loop constants differ from the device's");
+      }
+    }
+    g_keeps.bools += !bools_new;
     SetShared(sc, sc.alpha_test_func, func);
     SetShared(sc, sc.alpha_threshold, threshold);
     alpha_test_func = func;
@@ -19394,17 +19455,48 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
   const bool viewport_inputs = (fields & (kFieldViewPackets | kField29C0 | kFieldPredication)) ||
                                f.viewport_tiles != g_tiles.size() ||
                                f.viewport_predication != g_replay_predication || targets_changed;
-  if (viewport_inputs || verify) {
+  // ac1-nx (2026-12-26): every word ComputeViewport reads besides the targets' sizes (other targets: made again). While
+  // they are the same the viewport and its words in the block stay, whatever else of the packets moved (a colour mask,
+  // a cull mode).
+  const bool view_keep = viewport_inputs && (keeps & kKeepViewport);
+  uint64_t view_words[8];
+  if (view_keep) {
+    const bool tiled = g_tiles.size() >= 2;  // (PredicatedTile reads nothing with fewer)
+    constexpr size_t kScales = offsetof(d3d::Device, m_ValuesPacket) + offsetof(d3d::ValuesPacket, VportXScale);
+    static_assert(offsetof(d3d::Device, m_ProgramPacket) == kScales + 24);
+    std::memcpy(view_words, device_state + kScales, 24);  // the six scales and offsets, the packet's last
+    std::memcpy(view_words + 3, device_state + offsetof(d3d::Device, m_WindowPacket), 8);  // the offset, the scissor's
+    view_words[4] = uint64_t(u32(dev.m_WindowPacket.WindowScissorBR)) << 32 | u32(dev.m_ControlPacket.VteControl);
+    view_words[5] = uint64_t(tiled ? device.U32(d3d::kDeviceOffsetPredication) : 0u) << 32 |
+                    (u32(dev.m_ControlPacket.ModeControl) & 0x10000u) | (device.U32(0x29C0) & 1u) |
+                    (banjo::renut_gpu::HalfPixelOffsetOn() ? 2u : 0u);
+    view_words[6] = tiled ? uint64_t(g_replay_predication) << 32 | g_keeps.tiles : 0u;
+    view_words[7] = targets.scale.Ratio();
+  }
+  const bool view_kept = view_keep && !targets_changed && f.view_words_valid &&
+                         SameBytes<sizeof(view_words)>(view_words, f.view_words);
+  if (view_kept) {
+    f.viewport_tiles = g_tiles.size();
+    f.viewport_predication = g_replay_predication;
+    ++g_keeps.viewports;
+  }
+  if ((viewport_inputs && !view_kept) || verify) {
     // banjo-nx (2026-10-28, host packets): the packet's, for the same state, targets, tiles and predication.
     const bool from_packet = pk_targets && !verify && pk->viewport_tiles == u32(g_tiles.size()) &&
                              pk->viewport_predication == g_replay_predication;
     const ViewportState viewport = from_packet ? pk->viewport : ComputeViewport(device, targets);
-    if (!viewport_inputs && std::memcmp(&viewport, &f.viewport, sizeof(viewport)) != 0) {
+    if ((!viewport_inputs || view_kept) && std::memcmp(&viewport, &f.viewport, sizeof(viewport)) != 0) {
       static uint32_t logged = 0;
       if (logged++ < 8)
         RGPU_WARN("banjo_renut_fast_draw_verify: the kept viewport differs from the one computed");
+      f.view_words_valid = false;
     }
     f.viewport = viewport;
+    if (viewport_inputs) {
+      f.view_words_valid = view_keep && !from_packet;
+      if (f.view_words_valid)
+        std::memcpy(f.view_words, view_words, sizeof(view_words));
+    }
     f.vp_serial = 0;  // pgr3-nx (#141): this draw sets it
     f.viewport_tiles = g_tiles.size();
     f.viewport_predication = g_replay_predication;
@@ -19764,6 +19856,11 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
   // deadpool-nx (deadpool_rs_key_words): the number of what MakeKey reads: the depth and stencil words (5-7) only with
   // a depth target or a dropped one (MakeKey's depth_words), the bools through the masks; 18 (clip_disable) as it is.
   if (rs_new) {
+    // ac1-nx (2026-12-26): the numbers of the last three states are kept while the targets are (a pass goes back and
+    // forth between two or three): one of them again needs neither the targets' words nor the table's lines.
+    const bool number_keep = rs_key_words && (keeps & kKeepStateNumber) && ab_off != 28;
+    if (targets_changed || !number_keep)
+      f.rs_kept_count = 0;
     if (!rs_key_words) {
       f.rs_epoch = ab_off == 28                                     ? g_rs_next_id++ + (uint64_t(1) << 62)
                    : pk_targets && SameBytes<80>(f.rs, pk->rs) ? pk->rs_epoch
@@ -19774,9 +19871,23 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
       if (!targets.depth && !targets.depth_dropped)
         key_rs[5] = key_rs[6] = key_rs[7] = 0;
       std::memcpy(key_rs + 10, f.rs_masked_bools, 32);
-      f.rs_epoch = ab_off == 28                                     ? g_rs_next_id++ + (uint64_t(1) << 62)
-                   : pk_targets && SameBytes<80>(f.rs, pk->rs) ? pk->rs_epoch
-                                                                    : RenderStateIdLocked(key_rs, targets);
+      u32 kept = 0;
+      while (kept < f.rs_kept_count && !SameBytes<sizeof(key_rs)>(f.rs_kept[kept].rs, key_rs))
+        ++kept;
+      if (kept < f.rs_kept_count) {
+        f.rs_epoch = f.rs_kept[kept].id;
+        ++g_keeps.states;
+      } else {
+        f.rs_epoch = ab_off == 28                                     ? g_rs_next_id++ + (uint64_t(1) << 62)
+                     : pk_targets && SameBytes<80>(f.rs, pk->rs) ? pk->rs_epoch
+                                                                      : RenderStateIdLocked(key_rs, targets);
+        if (number_keep) {
+          kept = f.rs_kept_count < std::size(f.rs_kept) ? f.rs_kept_count++ : f.rs_kept_next;
+          f.rs_kept_next = u8(kept + 1 < std::size(f.rs_kept) ? kept + 1 : 0);
+          std::memcpy(f.rs_kept[kept].rs, key_rs, sizeof(key_rs));
+          f.rs_kept[kept].id = f.rs_epoch;
+        }
+      }
     }
   }
   if (steady_on) [[unlikely]]
@@ -19888,13 +19999,14 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
   }
   if (SpecCensusOn()) [[unlikely]] {
     // pgr4-nx (2026-12-07, renut_spec_census): why the answers are made again (the keep current before the pool's
-    // search), and the pool's keeps that held but for the dims epoch.
+    // search; ac1-nx: with the table, its slot, which the search has just refused), and the pool's keeps that held but
+    // for the dims epoch.
     if (sk_dims != g_spec_dims_last) {
       ++g_spec_dims_moves;
       g_spec_dims_last = sk_dims;
     }
     if (sk_cacheable && !sk_hit) {
-      const SpecKeep &k = *sk_before;
+      const SpecKeep &k = SpecTableOn() ? *sk_ptr : *sk_before;
       bool colors_same = k.color_count == targets.color_count && k.color_mask == sk_mask;
       for (u32 i = 0; i < sk_colors && colors_same; ++i)
         colors_same = k.color_info[i] == (targets.colors[i] ? targets.colors[i]->color_info_word : 0u);
@@ -20717,6 +20829,8 @@ void StoreFastStateLocked(const DrawCall &call, ShaderRecord *vs, ShaderRecord *
   f.surface_epoch = SurfaceEpochLocked();
   f.sasrt_write_seq = g_surface_write_seq;  // sasrt-nx (2026-10-29): the EDRAM depth restore (FastDrawLocked)
   f.viewport = viewport;
+  f.view_words_valid = false;  // ac1-nx (2026-12-26): the words it was made from are not kept here
+  f.rs_kept_count = 0;         // and other targets than the numbers were given for
   f.vp_serial = 0;  // pgr3-nx (#141): the next fast draw sets it
   f.viewport_tiles = g_tiles.size();
   f.viewport_predication = g_replay_predication;
@@ -21113,6 +21227,10 @@ std::string FastDrawReport() {
                      std::exchange(g_target_words_same, 0));
   out += fmt::format(" clip planes kept {} (renut_clip_plane_kept, A/B 514; verify: {} differ),",
                      std::exchange(g_clip_kept, 0), std::exchange(g_clip_kept_differ, 0));
+  out += fmt::format(" kept while their own words are the same (ac1_render_keeps {}): viewports {}, state numbers {}, "
+                     "bools {},",
+                     g_keeps.on, std::exchange(g_keeps.viewports, 0), std::exchange(g_keeps.states, 0),
+                     std::exchange(g_keeps.bools, 0));
   // banjo-nx (2026-11-21): the spec answers kept (A/B 172)
   out += fmt::format(" spec answers kept {} of {} ({} by their words){},", g_spec_kept + g_spec_by_words,
                      g_spec_kept + g_spec_by_words + g_spec_made, g_spec_by_words,
@@ -26646,10 +26764,11 @@ std::string WholeBuffersReport() {
   g_fetch_pool_draws = g_fetch_pool_bytes_used = g_fetch_pool_made = g_fetch_pool_dropped = g_fetch_pool_differ = 0;
   // banjo-nx (2026-10-27, geometry objects): their answers.
   const std::string geometry = fmt::format(
-      "geometry objects (banjo_renut_geometry_objects, A/B 48): {} draws answered by their buffers' objects, {} not "
-      "(an object without this answer), {} answers stored, {} objects made of {}",
-      g_geo_hits, g_geo_misses, g_geo_answers, g_geometry_objects_made.load(std::memory_order_relaxed),
-      kGeometryObjects);
+      "geometry objects (banjo_renut_geometry_objects, A/B 48): {} draws answered by their buffers' objects ({} with "
+      "another shader's answer, ac1_render_keeps 8), {} not (an object without this answer), {} answers stored, {} "
+      "objects made of {}",
+      g_geo_hits, std::exchange(g_keeps.geometry, 0), g_geo_misses, g_geo_answers,
+      g_geometry_objects_made.load(std::memory_order_relaxed), kGeometryObjects);
   g_geo_hits = g_geo_misses = g_geo_answers = 0;
   std::string shadows = ShadowCensusReport();
   if (g_shadow_culled) {  // banjo-nx (2026-10-27)
@@ -27055,6 +27174,9 @@ void WholeCensusLocked() {
 }
 
 void AdvanceStreamCacheFrameLocked() {
+  // ac1-nx (2026-12-26): a kept state number stands for its targets' formats too: none are kept when those may change
+  // without a new surface epoch (renut_color_info_epoch off).
+  g_keeps.on = u32(REXCVAR_GET(ac1_render_keeps)) & ~(REXCVAR_GET(renut_color_info_epoch) ? 0u : u32(kKeepStateNumber));
   SasrtKickCopiesFrame();  // sasrt-nx (2026-12-02, sasrt_renut_kick_stream_copies)
   banjo::renut_gpu::ResolveTraceFrameStart();
   SweepUnusedTargetsLocked();  // port 145 (tw2de_nx's, banjo_renut_keep_unused_targets): nothing kept when off

@@ -142,6 +142,15 @@ REXCVAR_DEFINE_INT32(banjo_renut_tags_check, 32, "Banjo/Enhancements",
                      "and the marks are not used again. 1: the verify form, every op checked, the marks kept, every "
                      "such chunk counted and logged. 0: never checked")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// ac1-nx (2026-12-26): a town records some 2,000 ops a frame, and NewOp was the task threads' largest host function (3.5 ms
+// of their CPU time a frame, console). Half of that was the compare: 20 marked chunks an op, 4.7 of them changed, each
+// stored again and the mixed ones read word by word all the same, and the device's lines waited for one after the other.
+REXCVAR_DEFINE_BOOL(ac1_record_lean, true, "AC1/Enhancements",
+                    "A recorded op's marked chunks are compared first and only the changed ones looked at word by word and "
+                    "stored; the lines an op reads are asked for before it is made; the part of an op that only clears, "
+                    "resolves and nested command buffers use is not zeroed for a draw. The same ops. false: as before. "
+                    "Taken over at each command buffer's Begin")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 // banjo-nx (2026-10-20): sa2-nx's chain reuse (render/draw.cpp, banjo_renut_chain_reuse) for the replayed draws too.
 REXCVAR_DECLARE(bool, banjo_renut_diag_fast_census);  // banjo-nx (2026-10-26): render/draw.cpp
 // renut-ultimate (2026-11-11, port 77; the user's rule: a key that breaks graphics in a specific game is off by
@@ -412,6 +421,9 @@ struct OpCall {
   u32 up_vertices = kNoUp, up_indices = kNoUp;  // arena offsets
   u32 vs_word = 0, ps_word = 0;                 // the device's shader words when recorded (prefetch only)
   u32 decl_word = 0;  // banjo-nx (2026-10-28): the device's vertex declaration word when recorded (prefetch only)
+  // halo3-nx (2026-11-03, banjo_renut_recorded_binds): the shader's bind (LastBindingOf). ac1-nx (2026-12-26): here, in
+  // what was padding: it was the one word a draw had on the op's fourth line. NewOp sets it; SetOpCall leaves it alone.
+  u32 binding = 0;
   // banjo-nx (2026-10-28, host packets, banjo_renut_host_packets): the op's packet words as a key (the device words a
   // packet's answers read: kPacketWords), 0 when not made. NewOp keeps it per device as the XOR of each chunk's mixed
   // hash, so an op hashes only the chunks it copies that hold such words (PacketChunkPart).
@@ -420,6 +432,9 @@ struct OpCall {
 static_assert(sizeof(OpCall) <= 64);
 
 struct alignas(64) Op {
+  // ac1-nx (2026-12-26, ac1_record_lean): written out, or emplace_back() zeroes all 320 bytes first. The two lines a draw
+  // uses have their initialisers; what follows 'call' has none: ClearRest (NewOp), before anything may read it.
+  Op() {}
   OpKind kind = OpKind::Draw;
   // banjo-nx (2026-10-27, Phase A): the arena offset of the op's resource record (RecordResources), or 0xFFFFFFFF.
   // In the padding after 'kind'.
@@ -450,35 +465,36 @@ struct alignas(64) Op {
   OpCall call;
 
   // Clear / Resolve
-  u32 flags = 0;
-  bool has_rect = false;
-  ClearRect rect{};
-  bool has_color = false;
-  float color[4] = {};
-  float depth = 0.0f;
-  u32 stencil = 0;
-  u32 dest_texture = 0;
+  u32 flags;
+  bool has_rect;
+  ClearRect rect;
+  bool has_color;
+  float color[4];
+  float depth;
+  u32 stencil;
+  u32 dest_texture;
   // The destination header when recorded; the game often builds it on the
   // recording thread's stack.
-  bool has_dest_format = false;
-  d3d::TextureFetchConstant dest_format{};
-  i32 dest_x = 0, dest_y = 0;
-  u32 dest_level = 0, dest_slice = 0;
+  bool has_dest_format;
+  d3d::TextureFetchConstant dest_format;
+  i32 dest_x, dest_y;
+  u32 dest_level, dest_slice;
 
   // Run
-  u32 command_buffer = 0;
-
-  u32 binding = 0;  // halo3-nx (2026-11-03, banjo_renut_recorded_binds): a draw's shader's bind (LastBindingOf)
+  u32 command_buffer;
 
   // banjo-nx (2026-10-27, banjo_renut_shadow_sort): a draw that writes depth only (SortFacts): its key (vertex shader
   // << 32 | pixel shader, then the declaration) and its run's signature (the targets and the depth test's family);
   // sort_sig 0: not sortable, sort_why the first reason (the census).
-  uint64_t sort_key = 0;
-  u32 sort_decl = 0, sort_sig = 0;
-  u32 sort_vs = 0, sort_ps = 0;  // the shaders' guest addresses (the key holds their contents' digests)
-  u32 sort_rs = 0;  // banjo-nx (2026-10-27): a digest of the render state the pipeline is made from (the second level)
-  u32 sort_tex = 0;  // and of the first texture slots' addresses (the third: alpha-tested casters share shaders, not textures)
-  u8 sort_why = 0;
+  uint64_t sort_key;
+  u32 sort_decl, sort_sig;
+  u32 sort_vs, sort_ps;  // the shaders' guest addresses (the key holds their contents' digests)
+  u32 sort_rs;  // banjo-nx (2026-10-27): a digest of the render state the pipeline is made from (the second level)
+  u32 sort_tex;  // and of the first texture slots' addresses (the third: alpha-tested casters share shaders, not textures)
+  u8 sort_why;
+
+  // Everything from 'flags' on to zero: a clear, resolve or run, and a draw when the shadow sort reads its facts.
+  void ClearRest() { std::memset(reinterpret_cast<u8 *>(this) + offsetof(Op, flags), 0, sizeof(Op) - offsetof(Op, flags)); }
 };
 static_assert(offsetof(Op, call) == 64 && alignof(Op) == 64, "a draw's op is its first two lines");
 constexpr u32 kNoExtents = 0xFFFFFFFFu;
@@ -678,11 +694,15 @@ struct DeviceRecording {
   // banjo-nx (2026-10-26, banjo_renut_tags): the shadow is the device's as of its last op and the device's marks have
   // been taken since (the next op may compare only the marked chunks); ops since the last whole check.
   bool primed = false;
+  // ac1-nx (2026-12-26): ssasr_tags_narrow was on at the last whole check, so a chunk changed without a mark since may be
+  // its map's fault (NoteUnmarked); ac1_record_lean at the buffer's Begin.
+  bool narrowed = native::g_tags_narrow;
+  bool lean = true;
   u32 unchecked = 0;
   TagCounts counts;
   // The device as its last op saw it, in the device layout; only the chunks
-  // (ChunkOffset) are kept.
-  u8 shadow[d3d::kDeviceSnapshotSize];
+  // (ChunkOffset) are kept. ac1-nx (2026-12-26): aligned: a chunk is one cache line, as the device's (it lay across two).
+  alignas(64) u8 shadow[d3d::kDeviceSnapshotSize];
   u8 begin_image[d3d::kDeviceSnapshotSize];  // halo3-nx: the device at the buffer's Begin (HostCommandBuffer::set_words)
   // banjo-nx (2026-10-28, host packets): each chunk's mixed hash as the ops last copied it, and their XOR (the state key
   // of the device's last op). Zero together at the start (the XOR of zeros); a buffer's first op copies every chunk.
@@ -1139,6 +1159,10 @@ inline uint64_t TakeLastChunk(const u8 *device, u8 *shadow) {
   return differs;
 #endif
 }
+// ChunkOffset without a branch: the tail's chunks follow the fetch constants' 8 KB further on.
+constexpr u32 MarkedChunkAt(u32 c) {
+  return kFetchBegin + c * kChunkBytes + (c >= kFetchChunks ? kTailBegin - kFetchBegin - kFetchBytes : 0u);
+}
 uint64_t ChangedChunksMarked(const u8 *device, u8 *shadow, uint64_t marked) {
   constexpr u32 kLast = kPlainChunks - 1;
   constexpr u32 kLastAt = kTailBegin + (kTailChunks - 1) * kChunkBytes;
@@ -1147,13 +1171,52 @@ uint64_t ChangedChunksMarked(const u8 *device, u8 *shadow, uint64_t marked) {
     changed = TakeLastChunk(device + kLastAt, shadow + kLastAt) << kLast;
   for (marked &= ~(uint64_t(1) << kLast); marked; marked &= marked - 1) {
     const u32 c = u32(std::countr_zero(marked));
-    // ChunkOffset without a branch: the tail's chunks follow the fetch constants' 8 KB further on.
-    const u32 at = kFetchBegin + c * kChunkBytes + (c >= kFetchChunks ? kTailBegin - kFetchBegin - kFetchBytes : 0u);
+    const u32 at = MarkedChunkAt(c);
     changed |= TakeChunk(device + at, shadow + at) << c;
   }
   return changed;
 }
 static_assert(kPlainChunks - 1 == kFetchChunks + kTailChunks - 1 && kLastChunkBytes < kChunkBytes);
+
+// ac1-nx (2026-12-26, ac1_record_lean): ChangedChunksMarked's answer with the shadow left as it is: three of four marked
+// chunks did not change, and the others' words are still to be looked at (MixedChunkFields) before the shadow takes them.
+uint64_t DifferingChunksMarked(const u8 *device, const u8 *shadow, uint64_t marked) {
+  constexpr u32 kLast = kPlainChunks - 1;
+  uint64_t changed = 0;
+  if ((marked >> kLast) & 1) {
+    uint64_t diff = 0;
+    for (u32 at = MarkedChunkAt(kLast); at < MarkedChunkAt(kLast) + kLastChunkBytes; at += 8) {
+      uint64_t x, y;
+      std::memcpy(&x, device + at, 8);
+      std::memcpy(&y, shadow + at, 8);
+      diff |= x ^ y;
+    }
+    changed = uint64_t(diff != 0) << kLast;
+  }
+  for (marked &= ~(uint64_t(1) << kLast); marked; marked &= marked - 1) {
+    const u32 c = u32(std::countr_zero(marked));
+    const u32 at = MarkedChunkAt(c);
+    changed |= uint64_t(ChunkDiffers(device + at, shadow + at)) << c;
+  }
+  return changed;
+}
+static_assert(kLastChunkBytes % 8 == 0 && MarkedChunkAt(kPlainChunks - 1) == ChunkOffset(kPlainChunks - 1) &&
+              MarkedChunkAt(kFetchChunks) == kTailBegin && MarkedChunkAt(0) == kFetchBegin);
+// The lines an op reads, asked for before the op is made: the marked chunks' in the device (NewOp's longest waits: the
+// game's setters wrote them some time ago) and in the shadow, and for a draw the device's that PlanResources reads whether
+// they are marked or not: the first streams' fetch constants, the index buffer and the streams, their strides.
+inline void PrefetchOpLines(const u8 *device, const u8 *shadow, uint64_t marked, bool draw) {
+  for (; marked; marked &= marked - 1) {
+    const u32 at = MarkedChunkAt(u32(std::countr_zero(marked)));
+    __builtin_prefetch(device + at);
+    __builtin_prefetch(shadow + at);
+  }
+  if (draw) {
+    __builtin_prefetch(device + kFetchBegin + (d3d::kFirstVertexFetchIndex + d3d::StreamFetchIndex(0)) * 8);
+    __builtin_prefetch(device + d3d::kDeviceOffsetIndexBuffer);
+    __builtin_prefetch(device + d3d::kDeviceOffsetStreamStrides);
+  }
+}
 
 // banjo-nx (2026-10-26, Unleashed-style step 1): each chunk's fields, word by word, and the chunks holding more than
 // one field (whose changed words are looked at: the targets share one with the index buffer and the streams).
@@ -1266,7 +1329,10 @@ void FlushTagCounts(TagCounts &t) {
 
 // Chunks a check found changed without a mark: each chunk's first such word logged once (its device offset names the
 // field and so the writer the marks miss), counted; outside the verify form the marks are not used again.
-void NoteUnmarked(const u8 *device, const u8 *shadow, uint64_t chunks, OpKind kind, bool verify,
+// ac1-nx (2026-12-26): one thing goes off at a miss: ssasr_tags_narrow when it was on since this device's last check
+// ('narrowed'; it may be off by now: the devices share it, and each finds the same hole in its map at its own check), at a
+// miss after that the setters' tags apart, then the marks. The verify form keeps all three: one run names every hole.
+void NoteUnmarked(const u8 *device, const u8 *shadow, uint64_t chunks, OpKind kind, bool verify, bool narrowed,
                   const uint64_t tags[3]) {
   g_tag_unmarked.fetch_add(uint64_t(std::popcount(chunks)), std::memory_order_relaxed);
   const uint64_t fresh = chunks & ~g_tag_logged_chunks.fetch_or(chunks, std::memory_order_relaxed);
@@ -1287,13 +1353,16 @@ void NoteUnmarked(const u8 *device, const u8 *shadow, uint64_t chunks, OpKind ki
               kind == OpKind::Draw ? "draw" : kind == OpKind::Clear ? "clear" : kind == OpKind::Resolve ? "resolve" : "run",
               __builtin_bswap32(now), __builtin_bswap32(was), tags[0], tags[1], tags[2]);
   }
+  if (narrowed && !verify) {  // ssasr-nx (941eac99, N18; port 388): a change the tags missed: every state tag all 17
+    if (native::g_tags_narrow) {
+      native::g_tags_narrow = false;
+      RGPU_ERROR("Recording from marks: a device chunk changed without a mark; ssasr_tags_narrow off from now on (every "
+                 "state tag stands for all 17 render-state chunks again)");
+    }
+    return;
+  }
   // banjo-nx (2026-10-26, setter rewrite): with the setters' tags kept apart, a write they covered by a tag alone
   // could be the one missed: their tags go back into the devices first, and only a miss after that stops the marks.
-  if (native::g_tags_narrow) {  // ssasr-nx (941eac99, N18; port 388): a change the tags missed: every state tag all 17
-    native::g_tags_narrow = false;
-    RGPU_ERROR("Recording from marks: a device chunk changed without a mark; ssasr_tags_narrow off from now on (every "
-               "state tag stands for all 17 render-state chunks again)");
-  }
   if (!verify && native::g_tags_apart) {
     native::g_tags_apart = false;
     native::SyncSetterHot();  // pgr4-nx (2026-12-11, A/B 610)
@@ -1330,6 +1399,17 @@ bool ChangedChunksSelfTest() {
     const uint64_t fast = ChangedChunks(changed.data(), a.data());
     const uint64_t reference = ChangedChunksReference(changed.data(), b.data());
     ok = fast == reference && a == b;
+    // ac1-nx (2026-12-26): NewOp's two forms for marked chunks (ac1_record_lean) too, with every chunk marked, every other
+    // one, and all but the changed: the same chunks, fields and shadow.
+    for (const uint64_t marks : {~uint64_t(0), uint64_t(0x5555555555555555) << (c & 1), ~reference}) {
+      const uint64_t marked = marks & kAllChunks;
+      a = b = device;
+      const uint64_t differ = DifferingChunksMarked(changed.data(), a.data(), marked);
+      const u32 fields = MixedChunkFields(changed.data(), a.data(), differ);
+      CopyChunks(changed.data(), a.data(), differ);
+      ok = ok && differ == (reference & marked) && fields == MixedChunkFields(changed.data(), b.data(), marked) &&
+           differ == ChangedChunksMarked(changed.data(), b.data(), marked) && a == b;
+    }
   }
   if (!ok)
     RGPU_ERROR("ChangedChunks differs from its reference form: every op keeps every chunk (batch 6b self-test)");
@@ -1344,9 +1424,10 @@ size_t CopyState(HostCommandBuffer &buffer, const u8 *device, uint64_t plain_dir
   // banjo-nx (2026-10-23, the recording threads' NewOp): the op's bytes counted first and the arena grown once, then
   // fixed-size copies (inline) for whole chunks and constant groups, instead of a vector insert (a capacity test and a
   // C library copy) for each chunk and each run of groups. The same bytes in the same order.
-  size_t bytes = 0;
-  for (uint64_t chunks = plain_dirty; chunks; chunks &= chunks - 1)
-    bytes += ChunkSize(u32(std::countr_zero(chunks)));
+  // ac1-nx (2026-12-26): the chunks' bytes by their number (all are 64 but the last), not in a loop of their own.
+  size_t bytes = size_t(std::popcount(plain_dirty)) * kChunkBytes;
+  if ((plain_dirty >> (kPlainChunks - 1)) & 1)
+    bytes -= kChunkBytes - kLastChunkBytes;
   bytes += size_t(std::popcount(vs_dirty) + std::popcount(ps_dirty)) * kConstantGroupBytes;
   GrowArena(arena, offset + bytes);
   u8 *to = arena.data() + offset;
@@ -2512,6 +2593,9 @@ Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
   // banjo-nx (2026-10-26, banjo_renut_tags): the other tags as chunks, before they are cleared (native::TagChunks).
   const uint64_t tags[3] = {u64(device->m_Pending[2]), u64(device->m_Pending[3]), u64(device->m_Pending[4])};
   const uint64_t tag_chunks = native::TagChunks(tags[0], tags[1], tags[2]);
+  const auto *bytes = reinterpret_cast<const u8 *>(device);
+  if (set.lean)  // (the setters' marks are only looked at here: TakeTouches takes them below)
+    PrefetchOpLines(bytes, set.shadow, (tag_chunks | native::g_touch[touch_slot].chunks) & kAllChunks, kind == OpKind::Draw);
   set.vs |= vs_dirty;
   set.ps |= ps_dirty;
   for (auto &mask : device->m_Pending)
@@ -2527,12 +2611,13 @@ Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
     if (buffer.ops.capacity() != ops_capacity)
       ::renut::gpu::host_batch::Add(::renut::gpu::host_batch::kOpGrowths);
   }
+  if (kind != OpKind::Draw || !set.lean || ShadowSortOn())
+    op.ClearRest();
   op.kind = kind;
   op.vs_set = set.vs;
   op.ps_set = set.ps;
   // The first op of a buffer follows ops of other buffers: nothing known.
   const bool first = buffer.ops.size() == 1;
-  const auto *bytes = reinterpret_cast<const u8 *>(device);
   // halo3-nx (2026-11-03): NoteSetWords. blur-nx (2026-11-13): after 'changed' below (NoteSetWordsOf).
   {
     StackHeaderSet headers;  // blur-nx (2026-11-10, port 76; its key 215: blur_renut_stack_surface_headers)
@@ -2546,7 +2631,7 @@ Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
   if (kind == OpKind::Draw) {
     u32 vs_word;
     std::memcpy(&vs_word, bytes + d3d::kDeviceOffsetVertexShader, 4);
-    op.binding = LastBindingOf(__builtin_bswap32(vs_word));
+    op.call.binding = LastBindingOf(__builtin_bswap32(vs_word));
   }
   // banjo-nx (2026-10-23, batch 6b): fast_chunks. banjo-nx (2026-10-26): one static (one guard test an op, not three).
   struct ChunkConfig {
@@ -2576,25 +2661,32 @@ Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
     changed = kAllChunks;
     fields = kFieldsAll;
   } else {
+  const bool lean = from_marks && set.lean;
   // banjo-nx (2026-10-28, per-draw night): the marked chunks' shadow lines asked for together (the device's lines the
   // game has just written; the shadow's were the compare's misses, 1.6 % of the recording threads in the d4 profile).
-  if (from_marks) {
+  if (from_marks && !lean) {
     for (uint64_t bits = marked & kAllChunks; bits; bits &= bits - 1)
       __builtin_prefetch(set.shadow + ChunkOffset(u32(std::countr_zero(bits))));
   }
+  if (lean)  // ac1-nx (2026-12-26, ac1_record_lean): which changed first; only those are looked at and stored
+    changed = DifferingChunksMarked(bytes, set.shadow, marked & kAllChunks);
   // banjo-nx (2026-10-26, Unleashed-style step 1): the mixed chunks' changed words, before the shadow takes them.
-  fields = MixedChunkFields(bytes, set.shadow, from_marks ? marked & kAllChunks : kAllChunks);
+  fields = MixedChunkFields(bytes, set.shadow, lean ? changed : from_marks ? marked & kAllChunks : kAllChunks);
   if (from_marks) {
-    changed = ChangedChunksMarked(bytes, set.shadow, marked & kAllChunks);
+    if (lean)
+      CopyChunks(bytes, set.shadow, changed);
+    else
+      changed = ChangedChunksMarked(bytes, set.shadow, marked & kAllChunks);
     if (check_period && ++set.unchecked >= check_period) {
       set.unchecked = 0;
       ++set.counts.checks;
       if (const uint64_t unmarked = DifferingChunks(bytes, set.shadow)) {
-        NoteUnmarked(bytes, set.shadow, unmarked, kind, check_period == 1, tags);
+        NoteUnmarked(bytes, set.shadow, unmarked, kind, check_period == 1, set.narrowed, tags);
         CopyChunks(bytes, set.shadow, unmarked);
         changed |= unmarked;
         fields |= WholeChunkFields(unmarked);  // banjo-nx (2026-10-26): as a whole (its words are gone)
       }
+      set.narrowed = native::g_tags_narrow;
     }
   } else {
     changed = fast_chunks ? ChangedChunks(bytes, set.shadow) : (ChangedChunksReference(bytes, set.shadow), kAllChunks);
@@ -3549,12 +3641,6 @@ struct Scope {
         const char *three_ahead = reinterpret_cast<const char *>(&ops[op_index + 3]);
         __builtin_prefetch(three_ahead);
         __builtin_prefetch(three_ahead + 64);
-        // sasrt-nx (2026-11-12, batch C/D, item C7; port 93): the op's other line its replay reads: 'binding'
-        // (halo3-nx's recorded binds, tested at every replayed draw). sasrt-nx's other lines (+384 .. +640: its recorded
-        // surfaces and index buffer) are not in the base's op. Prefetches only.
-        static_assert(offsetof(Op, binding) >= 192 && offsetof(Op, binding) + sizeof(u32) <= 256,
-                      "C7 prefetches the line of 'binding'");
-        __builtin_prefetch(three_ahead + 192);
       }
       // (Without the shader stages, A/B 49: the next op's sets, as c2 did.)
       const size_t sets_at = stream_shaders && op_index + 2 < op_count ? op_index + 2 : op_index + 1;
@@ -3826,8 +3912,8 @@ struct Scope {
                     command_buffer_va, op_index, differing, words);
         }
       }
-      if (op.binding)
-        ApplyBindingLocked(op.binding);  // halo3-nx (2026-11-03)
+      if (op.call.binding)
+        ApplyBindingLocked(op.call.binding);  // halo3-nx (2026-11-03)
       SetReplayStackHeaders(StackHeadersOf(buffer, op_index));  // blur-nx (2026-11-10, port 76; its key 215)
 #if !defined(__SWITCH__)
       ::ac1::late_writes::g_buffer = command_buffer_va, ::ac1::late_writes::g_op = u32(op_index), ::ac1::late_writes::g_ops = u32(op_count);  // ac1-nx: ac1_diag_place
@@ -3934,6 +4020,7 @@ void BeginRecording(u32 device_va, u32 command_buffer_va) {
   // BeginCommandBuffer marks the state the buffer does not inherit dirty.
   // (The shadow stays: a buffer's first op keeps every chunk anyway.)
   DeviceRecording &set = g_recording_devices[device_va];
+  set.lean = REXCVAR_GET(ac1_record_lean);
   set.vs = 0;
   set.ps = 0;
   std::memset(slot->set_words, 0, sizeof(slot->set_words));  // halo3-nx (2026-11-03)
