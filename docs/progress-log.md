@@ -357,4 +357,10 @@
   - `ac1_query_direct = 2`: 2.3 million questions answered both ways, 5 with other samples, 2 of these with the old way's words 0 and 3 or its fence different. It
     fits a pair of the GPU's that comes in between the two (the old way writes the blocks, adds them up and copies the sum, and another thread may ask the same query meanwhile); not
     proven. The number comes from the same function both ways.
-  - `banjo_renut_fast_draw_verify` does nothing on the PC (0 fast draws there): it needs the Switch build.
+  - `banjo_renut_fast_draw_verify` does nothing on the PC (0 fast draws there), so f72bfccf ran with it in the emulator (`emu22.sh`, `emu23.sh`: 480 and 600 s, 54 and 103 people, a walk):
+    the kept viewports, bools, loop constants and spec answers (`ac1_render_keeps`) made again at every fast draw, 0 differences. 64 lines "the kept pipeline differs from the one
+    made", all with the same key: the generic pipeline a draw takes while a worker builds its specialised one. They come in bursts in the seconds in which many are built, with
+    `banjo_deko3d_async_variants` off too. The line stops after 32, so whole keys were compared for the first three minutes in the town only. To do with the next change of draw.cpp:
+    a limit of their own for differing keys.
+  - The emulator's sound file was all zeros in these two runs, while the game's own counters (rex_profile.log, "maximum peak") show normal sound: the emulator's side. Look
+    at the counters first.
