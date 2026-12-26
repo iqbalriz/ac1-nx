@@ -19,6 +19,7 @@
 #include <rex/logging.h>
 
 #include "../codegen_logging.h"
+#include "../fp_any_mode.h"
 #include "../ppc/disasm.h"
 #include <rex/system/export_resolver.h>
 
@@ -49,6 +50,11 @@ bool BuilderContext::exact_fp_log() const {
 }
 bool BuilderContext::fp_origin_log() const {
   return config().fpOriginLog;
+}
+
+bool BuilderContext::fp_any_mode() const {
+  // FPU mode known to be current (an instruction without an any-mode form asked for it): the plain forms are free there.
+  return csrState != CSRState::FPU && FpAnyModeFunctions().count(fn.base()) != 0;
 }
 
 const FunctionGraph& BuilderContext::graph() const {
@@ -516,12 +522,15 @@ void BuilderContext::emit_set_flush_mode(bool enable) {
 }
 
 void BuilderContext::emit_flush_mode_for_move() {
-  if (!config().fpMovesModeless) {
+  if (!config().fpMovesModeless && !fp_any_mode()) {
     emit_set_flush_mode(false);
   }
 }
 
 bool BuilderContext::single_conversion_any_mode() {
+  if (fp_any_mode()) {
+    return true;
+  }
   if (config().fpMovesModeless) {
     if (config().fpModeLookahead) {
       if (conversion_prefers_any_mode()) {
@@ -692,7 +701,7 @@ bool BuilderContext::float_copy_pair_store(FloatCopySign* sign) const {
 }
 
 void BuilderContext::emit_flush_mode_for_modeless() {
-  if (!config().fpComparesModeless) {
+  if (!config().fpComparesModeless && !fp_any_mode()) {
     emit_set_flush_mode(false);
   }
 }
@@ -947,6 +956,9 @@ bool BuilderContext::conversion_prefers_any_mode() const {
 }
 
 bool BuilderContext::compare_any_mode() {
+  if (fp_any_mode()) {
+    return true;
+  }
   if (config().fpComparesModeless) {
     if (config().fpModeLookahead) {
       if (conversion_prefers_any_mode()) {
@@ -961,11 +973,22 @@ bool BuilderContext::compare_any_mode() {
 }
 
 bool BuilderContext::arithmetic_any_mode() {
+  if (fp_any_mode()) {
+    return true;
+  }
   if (config().fpModeLookahead && csrState != CSRState::FPU) {
     const FloatDemand next = next_float_demand();
     if (next == FloatDemand::kVmx || (next == FloatDemand::kNone && csrState == CSRState::VMX)) {
       return true;
     }
+  }
+  emit_set_flush_mode(false);
+  return false;
+}
+
+bool BuilderContext::fpu_only_any_mode() {
+  if (fp_any_mode()) {
+    return true;
   }
   emit_set_flush_mode(false);
   return false;

@@ -123,6 +123,10 @@ struct BuilderContext {
   bool exact_fp_log() const;
   bool fp_origin_log() const;
 
+  /// ac1-nx (2026-12-26): the scalar float instruction here takes its any-mode form because the function is in
+  /// fp_any_mode_functions (fp_any_mode.h).
+  bool fp_any_mode() const;
+
   /// Get the function graph (single source of truth for function info)
   const FunctionGraph& graph() const;
 
@@ -382,6 +386,10 @@ struct BuilderContext {
   /// known to be FPU, and vector code follows after at most one more such operation: no switch, the tracked mode
   /// stays); otherwise switches to FPU mode as before and returns false.
   bool arithmetic_any_mode();
+
+  /// The scalar arithmetic without a look-ahead of its own (double precision, fused, roots, estimates, fctid, fctiw): true when the
+  /// any-mode form must be emitted (fp_any_mode only); otherwise switches to FPU mode as before and returns false.
+  bool fpu_only_any_mode();
 
   /// Emit mid-asm hook if configured for current address
   void emit_mid_asm_hook();

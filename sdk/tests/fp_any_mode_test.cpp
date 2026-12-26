@@ -178,7 +178,7 @@ void CheckPair(double a, double b) {
   const int64_t want_fctiwz = Fctiwz(a), want_fctidz = Fctidz(a);
   const int64_t integer = std::bit_cast<int64_t>(a);
   const uint64_t want_fcfid = Fcfid(integer);
-  if (rex::ppc::IsDenormalDouble(a) || rex::ppc::IsDenormalDouble(b)) ++g_cold;
+  if (rex::ppc::IsBelowFloatMin(a) || rex::ppc::IsBelowFloatMin(b)) ++g_cold;
   const uint64_t want_arith[4] = {PlainAdd(a, b), PlainSub(a, b), PlainMul(a, b), PlainDiv(a, b)};
   // NaN payloads: the operations return one of the operands' payloads either way; compared as "is a NaN".
   const auto same = [](uint64_t x, uint64_t y) {
@@ -254,7 +254,7 @@ int main(int argc, char** argv) {
   }
   P::setcsr(saved);
   std::printf("%llu edge pairs and %llu random pairs, %llu comparisons of a helper with the plain operation "
-              "(%llu pairs with a denormal operand: the cold paths)\n",
+              "(%llu pairs with an operand below FLT_MIN: the cold paths)\n",
               static_cast<unsigned long long>(edges.size() * edges.size()),
               static_cast<unsigned long long>(random_pairs), static_cast<unsigned long long>(g_checks),
               static_cast<unsigned long long>(g_cold));

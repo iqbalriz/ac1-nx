@@ -24,10 +24,16 @@
 #include <rex/logging.h>
 
 #include "codegen_logging.h"
+#include "fp_any_mode.h"
 
 #include <toml++/toml.hpp>
 
 namespace rex::codegen {
+
+std::unordered_set<uint32_t>& FpAnyModeFunctions() {
+  static std::unordered_set<uint32_t> functions;
+  return functions;
+}
 
 namespace {
 
@@ -518,6 +524,16 @@ void ApplyToml(const toml::table& toml, RecompilerConfig& cfg, const std::string
         cfg.exactFpFunctions.insert(static_cast<uint32_t>(*addr));
       else
         REXCODEGEN_ERROR("exact_fp_functions: expected function addresses ({})", filePath);
+    }
+  }
+
+  // ac1-nx (2026-12-26): fp_any_mode_functions (fp_any_mode.h)
+  if (auto anyModeArray = toml["fp_any_mode_functions"].as_array()) {
+    for (auto& entry : *anyModeArray) {
+      if (auto addr = entry.value<int64_t>())
+        FpAnyModeFunctions().insert(static_cast<uint32_t>(*addr));
+      else
+        REXCODEGEN_ERROR("fp_any_mode_functions: expected function addresses ({})", filePath);
     }
   }
 

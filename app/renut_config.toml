@@ -30,6 +30,10 @@ fp_copy_pairs = true
 fp_copy_forwarding = true
 div_inline = true
 fp_moves_modeless = true
+# ac1-nx (2026-12-26): functions whose scalar float instructions come in short stretches between vector code: written in forms that give the same
+# bits in either flush mode, so that they no longer switch it (44 ns a pair on the console, 3.6 ms of the game threads' time a frame in the town).
+# docs/ac1-any-mode.md
+fp_any_mode_functions = [0x8238D778, 0x8238CFE8, 0x8238D160, 0x821F0E08, 0x821F0B78, 0x8238DD68, 0x8238DF20, 0x8238DB40, 0x8238DA30, 0x82322F38, 0x82136DB8, 0x82136E80, 0x82A02BE0, 0x82306768, 0x82306170, 0x827E5390, 0x827E4D00, 0x821C4058, 0x821C4230, 0x823004A0, 0x8225C718, 0x822FF528, 0x82305B10, 0x828BC630, 0x827ACC80, 0x827ACE78, 0x828021E8, 0x828B89D0, 0x829FEDD8, 0x82A2EA20, 0x82198538, 0x824E4A08, 0x82229C10, 0x82229F88, 0x822FE3A0, 0x8218ED60, 0x8283A768]
 # ac1-nx (2026-12-22): port 144's builders (off-by-default.md section 5: exact, off in the base only because a game
 # without the instructions sees no change). On from the first generation, as kanelynch-nx needed them for `ldbrx`.
 extra_instructions = true

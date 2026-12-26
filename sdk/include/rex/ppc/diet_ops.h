@@ -449,7 +449,6 @@ template <typename CR>
   cr.compare(a, b);
   P::setcsr(saved);
 }
-#undef REX_DIET_FP_BARRIER
 }  // namespace detail
 
 /// lfs: the single's bits to the double register value. A denormal single (exponent 0, fraction not 0) takes the
@@ -481,14 +480,16 @@ inline float DoubleToSingleAnyMode(double d) noexcept {
 /// sasrt-nx (codegen option fp_compares_modeless, 2026-10-12): the same idea for the scalar float instructions the
 /// generator still switched the mode for between VMX instructions.
 ///
-/// 0 < |d| < 2^-1022: a denormal double, the only kind of operand the flush mode reads differently (as zero).
-inline bool IsDenormalDouble(double d) noexcept {
-  const uint64_t a = std::bit_cast<uint64_t>(d) & 0x7FFFFFFFFFFFFFFFull;
-  return a - 1u < 0x000FFFFFFFFFFFFFull;
+/// 0 < |d| < 2^-126 (FLT_MIN): the operands the forms below leave to their cold helpers. In double the flush mode reads only
+/// 0 < |d| < 2^-1022 as zero, but (ac1-nx, 2026-12-26) the compiler narrows an operation on widened singles (GCC computes
+/// `double(x) == double(y)` and `float(double(x) + double(y))` in single precision), where it reads a denormal single as zero too;
+/// and without such operands a zero result of +, - and * is exact and needs no test.
+inline bool IsBelowFloatMin(double d) noexcept {
+  return (std::bit_cast<uint64_t>(d) << 1) - 1u < 0x7020000000000000ull - 1u;
 }
 
 /// fcmpu / fcmpo: a compare writes no float result, so the mode can only change it through an operand: unless one is
-/// a denormal double the answer is the same in either mode. Those compare in the cold helper with the mode cleared.
+/// below FLT_MIN the answer is the same in either mode. Those compare in the cold helper with the mode cleared.
 template <typename CR>
 inline void CompareAnyMode(CR& cr, double a, double b) noexcept {
 #if defined(REX_FPCR_ONE_MODE)
@@ -496,7 +497,7 @@ inline void CompareAnyMode(CR& cr, double a, double b) noexcept {
   return;
 #endif
   REX_DIET_CENSUS(1);
-  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] {
+  if (IsBelowFloatMin(a) || IsBelowFloatMin(b)) [[unlikely]] {
     REX_DIET_CENSUS(3);
     detail::CompareSlow(cr, a, b);
     return;
@@ -530,40 +531,33 @@ inline double RoundToSingleAnyModeRef(double d) noexcept {
 /// in the middle of vector code used to cost a switch to FPU mode and one back (two `msr fpcr` on the A57).
 /// The flush mode can change `double(float(a op b))` in three places only, and each is ruled out or sent to the cold
 /// helper (the plain expression with the mode cleared):
-///   - an operand that is a denormal double (the mode reads it as zero): tested first;
-///   - the double result of the operation being tiny: the mode then returns a zero (AArch64 flushes on tininess
-///     before rounding, x86 on a tiny inexact result), so a result that is not zero was not flushed and is the
-///     same in either mode; a zero result is accepted only where it is exact (x + (-x), x - x, a zero factor, a zero
-///     dividend) and recomputed otherwise;
+///   - an operand below FLT_MIN (IsBelowFloatMin): tested first;
+///   - the double result of the operation being tiny: with operands that are zero or at least 2^-126 a sum, a
+///     difference or a product is zero only where it is exact, and at least 2^-252 otherwise. Only a quotient by a
+///     huge divisor can be flushed: a zero of a dividend that is not zero is computed again;
 ///   - the rounding to single and the widening back: RoundToSingleAnyMode (above).
 inline double AddSingleAnyMode(double a, double b) noexcept {
   REX_ONE_MODE_PLAIN(double(float(a + b)));
   REX_DIET_CENSUS(2);
-  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] return detail::AddSingleSlow(a, b);
-  const double d = a + b;
-  if (d == 0.0 && a != -b) [[unlikely]] return detail::AddSingleSlow(a, b);
-  return RoundToSingleAnyMode(d);
+  if (IsBelowFloatMin(a) || IsBelowFloatMin(b)) [[unlikely]] return detail::AddSingleSlow(a, b);
+  return RoundToSingleAnyMode(a + b);
 }
 inline double SubSingleAnyMode(double a, double b) noexcept {
   REX_ONE_MODE_PLAIN(double(float(a - b)));
   REX_DIET_CENSUS(2);
-  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] return detail::SubSingleSlow(a, b);
-  const double d = a - b;
-  if (d == 0.0 && a != b) [[unlikely]] return detail::SubSingleSlow(a, b);
-  return RoundToSingleAnyMode(d);
+  if (IsBelowFloatMin(a) || IsBelowFloatMin(b)) [[unlikely]] return detail::SubSingleSlow(a, b);
+  return RoundToSingleAnyMode(a - b);
 }
 inline double MulSingleAnyMode(double a, double b) noexcept {
   REX_ONE_MODE_PLAIN(double(float(a * b)));
   REX_DIET_CENSUS(2);
-  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] return detail::MulSingleSlow(a, b);
-  const double d = a * b;
-  if (d == 0.0 && a != 0.0 && b != 0.0) [[unlikely]] return detail::MulSingleSlow(a, b);
-  return RoundToSingleAnyMode(d);
+  if (IsBelowFloatMin(a) || IsBelowFloatMin(b)) [[unlikely]] return detail::MulSingleSlow(a, b);
+  return RoundToSingleAnyMode(a * b);
 }
 inline double DivSingleAnyMode(double a, double b) noexcept {
   REX_ONE_MODE_PLAIN(double(float(a / b)));
   REX_DIET_CENSUS(2);
-  if (IsDenormalDouble(a) || IsDenormalDouble(b)) [[unlikely]] return detail::DivSingleSlow(a, b);
+  if (IsBelowFloatMin(a) || IsBelowFloatMin(b)) [[unlikely]] return detail::DivSingleSlow(a, b);
   const double d = a / b;
   if (d == 0.0 && a != 0.0) [[unlikely]] return detail::DivSingleSlow(a, b);
   return RoundToSingleAnyMode(d);
@@ -591,3 +585,6 @@ inline bool GeZeroAnyMode(double a) noexcept {
 }
 
 }  // namespace rex::ppc
+
+#include <rex/ppc/fp_any_mode.h>  // ac1-nx (2026-12-26): the same for the other scalar float instructions
+#undef REX_DIET_FP_BARRIER

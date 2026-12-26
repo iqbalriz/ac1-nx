@@ -103,12 +103,13 @@ bool build_fcfid(BuilderContext& ctx) {
 }
 
 bool build_fctid(BuilderContext& ctx) {
-  ctx.emit_set_flush_mode(false);
   if (ctx.config().fctiInline) {
-    ctx.println("\t{0}.s64 = rex::ppc::fctid({1}.f64);", ctx.f(ctx.insn.operands[0]),
-                ctx.f(ctx.insn.operands[1]));
+    const char* form = ctx.fpu_only_any_mode() ? "FctidAnyMode" : "fctid";
+    ctx.println("\t{0}.s64 = rex::ppc::{2}({1}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), form);
     return true;
   }
+  ctx.emit_set_flush_mode(false);
   // Port 467 (fctid_2p63_exact; upstream c9f19382fd): `>=` 2^63 (double(LLONG_MAX) is 2^63 itself, so `>` let it
   // through to the conversion, which gives INT64_MIN on x86; the 360 gives INT64_MAX).
   if (ctx.config().fctid2p63Exact)
@@ -145,12 +146,13 @@ bool build_fctidz(BuilderContext& ctx) {
 }
 
 bool build_fctiw(BuilderContext& ctx) {
-  ctx.emit_set_flush_mode(false);
   if (ctx.config().fctiInline) {
-    ctx.println("\t{0}.s64 = rex::ppc::fctiw({1}.f64);", ctx.f(ctx.insn.operands[0]),
-                ctx.f(ctx.insn.operands[1]));
+    const char* form = ctx.fpu_only_any_mode() ? "FctiwAnyMode" : "fctiw";
+    ctx.println("\t{0}.s64 = rex::ppc::{2}({1}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), form);
     return true;
   }
+  ctx.emit_set_flush_mode(false);
   ctx.println(
       "\t{0}.s64 = std::isnan({1}.f64) ? int64_t(0x80000000U) : "
       "({1}.f64 >= double(INT_MAX)) ? INT_MAX : "
@@ -218,7 +220,11 @@ bool build_fadd(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fadd", 2, false);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::AddDoubleAnyMode({}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]));
+    return true;
+  }
   ctx.println("\t{}.f64 = {}.f64 + {}.f64;", ctx.f(ctx.insn.operands[0]),
               ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]));
   return true;
@@ -252,7 +258,11 @@ bool build_fsub(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fsub", 2, false);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::SubDoubleAnyMode({}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]));
+    return true;
+  }
   ctx.println("\t{}.f64 = {}.f64 - {}.f64;", ctx.f(ctx.insn.operands[0]),
               ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]));
   return true;
@@ -286,7 +296,11 @@ bool build_fmul(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fmul", 2, false);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::MulDoubleAnyMode({}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]));
+    return true;
+  }
   ctx.println("\t{}.f64 = {}.f64 * {}.f64;", ctx.f(ctx.insn.operands[0]),
               ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]));
   return true;
@@ -320,7 +334,11 @@ bool build_fdiv(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fdiv", 2, false);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::DivDoubleAnyMode({}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]));
+    return true;
+  }
   ctx.println("\t{}.f64 = {}.f64 / {}.f64;", ctx.f(ctx.insn.operands[0]),
               ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]));
   return true;
@@ -354,7 +372,12 @@ bool build_fmadd(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fmadd", 3, false);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::FmaddAnyMode({}.f64, {}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
+                ctx.f(ctx.insn.operands[3]));
+    return true;
+  }
   ctx.println("\t{}.f64 = std::fma({}.f64, {}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
               ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
               ctx.f(ctx.insn.operands[3]));
@@ -368,7 +391,12 @@ bool build_fmadds(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fmadds", 3, true);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::FmaddsAnyMode({}.f64, {}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
+                ctx.f(ctx.insn.operands[3]));
+    return true;
+  }
   ctx.println("\t{}.f64 = double(float(std::fma({}.f64, {}.f64, {}.f64)));",
               ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
               ctx.f(ctx.insn.operands[3]));
@@ -382,7 +410,12 @@ bool build_fmsub(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fmsub", 3, false);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::FmaddAnyMode({}.f64, {}.f64, -{}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
+                ctx.f(ctx.insn.operands[3]));
+    return true;
+  }
   ctx.println("\t{}.f64 = std::fma({}.f64, {}.f64, -{}.f64);", ctx.f(ctx.insn.operands[0]),
               ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
               ctx.f(ctx.insn.operands[3]));
@@ -396,7 +429,12 @@ bool build_fmsubs(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fmsubs", 3, true);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::FmaddsAnyMode({}.f64, {}.f64, -{}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
+                ctx.f(ctx.insn.operands[3]));
+    return true;
+  }
   ctx.println("\t{}.f64 = double(float(std::fma({}.f64, {}.f64, -{}.f64)));",
               ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
               ctx.f(ctx.insn.operands[3]));
@@ -410,7 +448,12 @@ bool build_fnmadd(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fnmadd", 3, false);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = -rex::ppc::FmaddAnyMode({}.f64, {}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
+                ctx.f(ctx.insn.operands[3]));
+    return true;
+  }
   ctx.println("\t{}.f64 = -std::fma({}.f64, {}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
               ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
               ctx.f(ctx.insn.operands[3]));
@@ -424,7 +467,12 @@ bool build_fnmadds(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fnmadds", 3, true);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = -rex::ppc::FmaddsAnyMode({}.f64, {}.f64, {}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
+                ctx.f(ctx.insn.operands[3]));
+    return true;
+  }
   ctx.println("\t{}.f64 = double(float(-std::fma({}.f64, {}.f64, {}.f64)));",
               ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
               ctx.f(ctx.insn.operands[3]));
@@ -438,7 +486,12 @@ bool build_fnmsub(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fnmsub", 3, false);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = -rex::ppc::FmaddAnyMode({}.f64, {}.f64, -{}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
+                ctx.f(ctx.insn.operands[3]));
+    return true;
+  }
   ctx.println("\t{}.f64 = -std::fma({}.f64, {}.f64, -{}.f64);", ctx.f(ctx.insn.operands[0]),
               ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
               ctx.f(ctx.insn.operands[3]));
@@ -452,7 +505,12 @@ bool build_fnmsubs(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fnmsubs", 3, true);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = -rex::ppc::FmaddsAnyMode({}.f64, {}.f64, -{}.f64);", ctx.f(ctx.insn.operands[0]),
+                ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
+                ctx.f(ctx.insn.operands[3]));
+    return true;
+  }
   ctx.println("\t{}.f64 = double(float(-std::fma({}.f64, {}.f64, -{}.f64)));",
               ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
               ctx.f(ctx.insn.operands[3]));
@@ -470,11 +528,15 @@ bool build_fres(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fres", 1, false);
-  ctx.emit_set_flush_mode(false);
   // renut-ultimate (2026-11-16, port 144; tw2de_nx's; codegen key vmx_360_estimates, off by default): the 360's table
   // (rex/ppc/vmx_est360.h: Xenia's, read from a console): fres(1.0) is 0.99609375 there.
   if (ctx.config().vmx360Estimates) {
+    ctx.emit_set_flush_mode(false);
     ctx.println("\t{}.f64 = rex::ppc::fres360({}.f64);", ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]));
+    return true;
+  }
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::DivSingleAnyMode(1.0, {}.f64);", ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]));
     return true;
   }
   ctx.println("\t{}.f64 = double(float(1.0 / {}.f64));", ctx.f(ctx.insn.operands[0]),
@@ -489,10 +551,14 @@ bool build_frsqrte(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "frsqrte", 1, false);
-  ctx.emit_set_flush_mode(false);
   // Port 144 (vmx_360_estimates): xenia-edge's hardware table (rex/ppc/vmx_est360.h): frsqrte(1.0) is 0.970703125.
   if (ctx.config().vmx360Estimates) {
+    ctx.emit_set_flush_mode(false);
     ctx.println("\t{}.f64 = rex::ppc::frsqrte360({}.f64);", ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]));
+    return true;
+  }
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::ReciprocalSqrtAnyMode({}.f64);", ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]));
     return true;
   }
   ctx.println("\t{}.f64 = double(float(1.0 / sqrt({}.f64)));", ctx.f(ctx.insn.operands[0]),
@@ -507,7 +573,10 @@ bool build_fsqrt(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fsqrt", 1, false);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::SqrtDoubleAnyMode({}.f64);", ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]));
+    return true;
+  }
   ctx.println("\t{}.f64 = sqrt({}.f64);", ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]));
   return true;
 }
@@ -519,7 +588,10 @@ bool build_fsqrts(BuilderContext& ctx) {
     return true;
   }
   ExactFpCheck check(ctx, "fsqrts", 1, true);
-  ctx.emit_set_flush_mode(false);
+  if (ctx.fpu_only_any_mode()) {
+    ctx.println("\t{}.f64 = rex::ppc::SqrtSingleAnyMode({}.f64);", ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]));
+    return true;
+  }
   ctx.println("\t{}.f64 = double(float(sqrt({}.f64)));", ctx.f(ctx.insn.operands[0]),
               ctx.f(ctx.insn.operands[1]));
   return true;
@@ -530,7 +602,7 @@ bool build_fsqrts(BuilderContext& ctx) {
 //=============================================================================
 
 bool build_fsel(BuilderContext& ctx) {
-  if (ctx.config().fpComparesModeless) {
+  if (ctx.config().fpComparesModeless || ctx.fp_any_mode()) {
     // The test on the bits: the same truth table as `>= 0.0` with the flush mode off, in either mode.
     ctx.println("\t{}.f64 = rex::ppc::GeZeroAnyMode({}.f64) ? {}.f64 : {}.f64;",
                 ctx.f(ctx.insn.operands[0]), ctx.f(ctx.insn.operands[1]), ctx.f(ctx.insn.operands[2]),
