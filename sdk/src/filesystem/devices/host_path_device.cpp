@@ -161,6 +161,12 @@ bool HostPathDevice::Initialize() {
   return true;
 }
 
+void HostPathDevice::TrustListing() {
+  if (!root_entry_ || !root_entry_->children().empty()) return;  // only a folder that is empty at its mount
+  static_cast<HostPathEntry*>(root_entry_.get())->MarkCompleteIndex(true);
+  trust_listing_ = true;
+}
+
 void HostPathDevice::Dump(string::StringBuffer* string_buffer) {
   auto global_lock = global_critical_region_.Acquire();
   root_entry_->Dump(string_buffer, 0);
@@ -212,7 +218,8 @@ Entry* HostPathDevice::ResolvePath(const std::string_view path) {
     auto* child = current_entry->GetChild(part);
     if (!child) {
       // The directory was already fully enumerated and the name is not there: it does not exist. No SD access.
-      if (read_only_ && current_entry->children_complete()) {
+      // ac1-nx: nor for a save's folder made for this mount (TrustListing).
+      if ((read_only_ || trust_listing_) && current_entry->children_complete()) {
         g_misses_in_dry.fetch_add(1, std::memory_order_relaxed);
         return nullptr;
       }

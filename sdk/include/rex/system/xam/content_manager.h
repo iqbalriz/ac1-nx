@@ -119,10 +119,11 @@ static_assert_size(XCONTENT_AGGREGATE_DATA, 0x148);
 class ContentPackage {
  public:
   // rr6-nx (2026-11-18): 'package_file', when given, is an Xbox 360 package mounted as it is (read in place, read
-  // only); otherwise the folder 'package_path' is mounted.
+  // only); otherwise the folder 'package_path' is mounted. ac1-nx (2026-12-27): 'made_now': the folder was made for this
+  // mount and is empty (HostPathDevice::TrustListing).
   ContentPackage(KernelState* kernel_state, const std::string_view root_name,
                  const XCONTENT_AGGREGATE_DATA& data, const std::filesystem::path& package_path,
-                 const std::filesystem::path& package_file = {});
+                 const std::filesystem::path& package_file = {}, bool made_now = false);
   ~ContentPackage();
 
   void LoadPackageLicenseMask(const std::filesystem::path header_path);
@@ -156,7 +157,7 @@ class ContentManager {
                                                    uint32_t title_id = -1);
 
   std::unique_ptr<ContentPackage> ResolvePackage(const std::string_view root_name, uint64_t xuid,
-                                                 const XCONTENT_AGGREGATE_DATA& data);
+                                                 const XCONTENT_AGGREGATE_DATA& data, bool made_now = false);
 
   bool ContentExists(uint64_t xuid, const XCONTENT_AGGREGATE_DATA& data);
   X_RESULT CreateContent(const std::string_view root_name, uint64_t xuid,

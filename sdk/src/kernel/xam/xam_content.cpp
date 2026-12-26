@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>  // port 568
+#include <chrono>  // ac1-nx: the times of a create and a close
 #include <cstring>
 #include <filesystem>
 #include <mutex>
@@ -54,11 +55,28 @@ REXCVAR_DEFINE_BOOL(xam_content_create_outputs_now, true, "Kernel",
                     "it ends (into a stack the caller may have left)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// ac1-nx (2026-12-27): Assassin's Creed saves by itself every few minutes while the player walks: overlapped calls only,
+// a step a frame (sub_8289CEE8: create, file, write, flush, close), each waiting for the overlapped of the one before, and
+// no disposition or license mask pointer. The create ran in the call: the old save set aside, the new folder, its mount and
+// its header on the card, 50 to 75 ms of one frame on the Switch, and the close another 15 to 27 ms of a later one. Both
+// are done by the dispatch thread now and the overlapped completes when they are over, as the console's XAM does it.
+// Nothing goes into the caller's stack: with an output pointer the create stays in the call (the key above).
+REXCVAR_DEFINE_BOOL(xam_content_async, true, "Kernel",
+                    "XamContentCreate with an overlapped and no disposition or license mask pointer, and XamContentClose "
+                    "with an overlapped, do their work on the kernel's dispatch thread: the game's frame does not wait "
+                    "for the card. false: the work is done in the call and only the completion comes later, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 namespace rex {
 namespace kernel {
 namespace xam {
 using namespace rex::system;
 using namespace rex::system::xam;
+
+// ac1-nx: milliseconds since 'from', for the [save] lines.
+static double MsSince(std::chrono::steady_clock::time_point from) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+}
 
 u32 XamContentGetLicenseMask_entry(mapped_u32 mask_ptr, mapped_void overlapped_ptr) {
   // Each bit in the mask represents a granted license. Available licenses
@@ -244,6 +262,7 @@ u32 xeXamContentCreate(u32 user_index, mapped_string root_name, mapped_void cont
   auto run = [content_manager, xuid, root_name = std::string(root_name.value()), flags,
               content_data, disposition_ptr,
               license_mask_ptr](uint32_t& extended_error, uint32_t& length) -> X_RESULT {
+    const auto started = std::chrono::steady_clock::now();  // ac1-nx
     X_RESULT result = X_ERROR_INVALID_PARAMETER;
     kDispositionState disposition = kDispositionState::Unknown;
     switch (flags & 0xF) {
@@ -331,12 +350,12 @@ u32 xeXamContentCreate(u32 user_index, mapped_string root_name, mapped_void cont
     // What the game asks for and what we answer, in one line. It is the only place where both paths
     // are visible: the one that gets to create or open (which also leaves its own trace) and the one
     // cut short because the content "does not exist", which used to be silent.
-    REXKRNL_INFO("[save] XamContentCreate root '{}' content '{}' type {:08X} mode {} -> {} (result {:08X})",
+    REXKRNL_INFO("[save] XamContentCreate root '{}' content '{}' type {:08X} mode {} -> {} (result {:08X}) in {:.1f} ms",
                  root_name, content_data.file_name(), static_cast<uint32_t>(content_data.content_type.get()), flags & 0xF,
                  disposition == kDispositionState::Create  ? "create"
                  : disposition == kDispositionState::Open  ? "open"
                                                            : "none",
-                 uint32_t(result));
+                 uint32_t(result), MsSince(started));
 
     extended_error = X_HRESULT_FROM_WIN32(result);
     length = static_cast<uint32_t>(disposition);
@@ -348,7 +367,9 @@ u32 xeXamContentCreate(u32 user_index, mapped_string root_name, mapped_void cont
     return run(extended_error, length);
   } else {
     static const bool outputs_now = REXCVAR_GET(xam_content_create_outputs_now);
-    if (outputs_now) {
+    static const bool off_thread = REXCVAR_GET(xam_content_async);  // ac1-nx
+    const bool no_outputs = !disposition_ptr && !license_mask_ptr;
+    if (outputs_now && !(off_thread && no_outputs)) {
       // kanelynch-nx (2026-12-20): see xam_content_create_outputs_now.
       uint32_t extended_error = 0, length = 0;
       const X_RESULT result = run(extended_error, length);
@@ -408,11 +429,30 @@ u32 XamContentFlush_entry(mapped_string root_name, mapped_void overlapped_ptr) {
 
 u32 XamContentClose_entry(mapped_string root_name, mapped_void overlapped_ptr) {
   // Closes a previously opened root from XamContentCreate*.
-  auto result = REX_KERNEL_STATE()->content_manager()->CloseContent(root_name.value());
-  if (result != X_ERROR_SUCCESS) {
-    REXKRNL_WARN("[save] XamContentClose root '{}': was not open (result {:08X})",
-                 root_name.value(), uint32_t(result));
+  auto close = [content_manager = REX_KERNEL_STATE()->content_manager()](const std::string& root) -> X_RESULT {
+    const auto started = std::chrono::steady_clock::now();
+    const X_RESULT result = content_manager->CloseContent(root);
+    if (result != X_ERROR_SUCCESS) {
+      REXKRNL_WARN("[save] XamContentClose root '{}': was not open (result {:08X})", root, uint32_t(result));
+    } else {
+      REXKRNL_INFO("[save] XamContentClose root '{}' in {:.1f} ms", root, MsSince(started));
+    }
+    return result;
+  };
+  // ac1-nx (2026-12-27): see xam_content_async.
+  static const bool off_thread = REXCVAR_GET(xam_content_async);
+  if (overlapped_ptr && off_thread) {
+    REX_KERNEL_STATE()->CompleteOverlappedDeferredEx(
+        [close, root = std::string(root_name.value())](uint32_t& extended_error, uint32_t& length) -> X_RESULT {
+          const X_RESULT result = close(root);
+          extended_error = uint32_t(result);  // both as CompleteOverlappedImmediate sets them
+          length = result ? 0xFFFFFFFF : 0;
+          return result;
+        },
+        overlapped_ptr.guest_address());
+    return X_ERROR_IO_PENDING;
   }
+  const X_RESULT result = close(std::string(root_name.value()));
 
   if (overlapped_ptr) {
     REX_KERNEL_STATE()->CompleteOverlappedImmediate(overlapped_ptr.guest_address(), result);

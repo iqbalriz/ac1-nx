@@ -85,6 +85,12 @@ REXCVAR_DEFINE_BOOL(blur_content_atomic_rewrite, true, "Kernel",
                     "GitHub issue #9). The content_backup_root copy moves on only for a changed save with data. "
                     "Off: deleted first, as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// ac1-nx (2026-12-27): see HostPathDevice::TrustListing.
+REXCVAR_DEFINE_BOOL(content_new_folder_known, true, "Kernel",
+                    "A save the game creates is mounted knowing that its new folder is empty: a file the game makes in "
+                    "it is not looked for on the card first (eight names and a listing, on the game's thread). "
+                    "false: looked for, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // blur-nx's advice (renut-ultimate port 333): content_backup_root copies saved games only.
 REXCVAR_DEFINE_BOOL(blur_content_backup_saves_only, true, "Kernel",
                     "content_backup_root copies saved games only (content type 1), not DLC folders a game closes "
@@ -388,7 +394,7 @@ void CopyForTheUser(const std::string_view name, const std::filesystem::path& so
 ContentPackage::ContentPackage(KernelState* kernel_state, const std::string_view root_name,
                                const XCONTENT_AGGREGATE_DATA& data,
                                const std::filesystem::path& package_path,
-                               const std::filesystem::path& package_file)
+                               const std::filesystem::path& package_file, bool made_now)
     : kernel_state_(kernel_state), root_name_(root_name), package_path_(package_path), license_(0) {
   device_path_ = fmt::format("\\Device\\Content\\{0}\\", ++content_device_id_);
   content_data_ = data;
@@ -427,6 +433,8 @@ ContentPackage::ContentPackage(KernelState* kernel_state, const std::string_view
     }
   }
   device->Initialize();
+  static const bool new_folder_known = REXCVAR_GET(content_new_folder_known);  // ac1-nx
+  if (made_now && new_folder_known) device->TrustListing();
   fs->RegisterDevice(std::move(device));
   fs->RegisterSymbolicLink(root_name_ + ":", device_path_);
 }
@@ -596,13 +604,13 @@ std::vector<XCONTENT_AGGREGATE_DATA> ContentManager::ListContent(uint32_t device
 }
 
 std::unique_ptr<ContentPackage> ContentManager::ResolvePackage(
-    const std::string_view root_name, uint64_t xuid, const XCONTENT_AGGREGATE_DATA& data) {
+    const std::string_view root_name, uint64_t xuid, const XCONTENT_AGGREGATE_DATA& data, bool made_now) {
   auto package_path = ResolvePackagePath(xuid, data);
   const auto package_file = PackageFileOf(data);  // rr6-nx (2026-11-18): DLC read in place
   if (package_file.empty() && !ContentPathExists(package_path)) {
     return nullptr;
   }
-  auto package = std::make_unique<ContentPackage>(kernel_state_, root_name, data, package_path, package_file);
+  auto package = std::make_unique<ContentPackage>(kernel_state_, root_name, data, package_path, package_file, made_now);
   return package;
 }
 
@@ -776,7 +784,7 @@ X_RESULT ContentManager::CreateContent(const std::string_view root_name, uint64_
                  rex::path_to_utf8(package_path));
     return X_ERROR_ACCESS_DENIED;
   }
-  auto package = ResolvePackage(root_name, xuid, data);
+  auto package = ResolvePackage(root_name, xuid, data, /*made_now=*/true);  // ac1-nx: made above, empty
   assert_not_null(package);
 
   {

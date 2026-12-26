@@ -69,6 +69,12 @@ class HostPathDevice : public Device {
   // (a DLC package) may still use the on-disk index, at this path (call before Initialize). The validation pass (every
   // directory listed again, name/type/size) throws a stale index away, as for the game tree. An empty path = none.
   void UseIndexAt(const std::filesystem::path& path) { index_override_ = path; }
+  // ac1-nx (2026-12-27): this writable device's folder was made for this mount (a save the game creates), so what the
+  // tree holds is all there is: a name it does not hold does not exist, and ResolvePath asks the disk nothing. The new
+  // save's file was looked for under eight names and in a listing of the empty folder before it was made, on the game's
+  // thread with the global lock held. Call after Initialize; a rename ends it (HostPathEntry::RenameEntryInternal).
+  void TrustListing();
+  void DistrustListing() { trust_listing_ = false; }
 
   const std::string& name() const override { return name_; }
   uint32_t attributes() const override { return 0; }
@@ -94,6 +100,7 @@ class HostPathDevice : public Device {
   bool read_only_;
   bool allow_share_delete_;
   std::filesystem::path index_override_;  // port 542
+  bool trust_listing_ = false;            // ac1-nx: TrustListing
 };
 
 }  // namespace rex::filesystem

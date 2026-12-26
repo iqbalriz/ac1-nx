@@ -152,6 +152,7 @@ class XFile : public XObject {
   size_t find_index_ = 0;
 
   bool is_synchronous_ = false;
+  uint64_t bytes_written_ = 0;  // ac1-nx (2026-12-27): a written file's close is timed in the log
 };
 
 }  // namespace rex::system

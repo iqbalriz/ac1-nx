@@ -117,6 +117,16 @@ REXCVAR_DEFINE_BOOL(pgr3_io_async_trace, false, "Filesystem",
                     "pgr3-nx (diagnostic): logs the first 64 overlapped reads of 64 KB or more (the file, the event, "
                     "the status block, the thread and the guest callers)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// ac1-nx (2026-12-27): overlapped writes completed in the background, by the same thread (AsyncReadMain below). Assassin's
+// Creed writes its autosave (300 KB) with one overlapped WriteFile from its frame and asks a frame later whether it is
+// over (sub_8289D468); written in the call, the frame waited for the card.
+REXCVAR_DEFINE_INT32(nt_write_async_min_kb, 64, "Filesystem",
+                     "ac1-nx: an overlapped NtWriteFile (a file opened without FILE_SYNCHRONOUS_IO_*, no APC routine, an "
+                     "explicit offset, a status block) of at least this many KB returns STATUS_PENDING and is written by a "
+                     "background thread, which then writes the I/O status block and sets the event, as the Xbox 360's "
+                     "kernel does. 0: every write completes before NtWriteFile returns (as before)")
+    .range(0, 1048576)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 REXCVAR_DECLARE(bool, xam_task_handle_exact);  // port 725 (xam_task.cpp)
 
@@ -525,6 +535,7 @@ bool PendingOver(uint32_t first, uint32_t end) {
 }
 
 struct AsyncRead {
+  bool write = false;     // ac1-nx (2026-12-27): a write (nt_write_async_min_kb): no pending range, no APC
   int pending_slot = -1;  // pgr3-nx (2026-12-03): its range in g_pending (RegisterPendingRange)
   object_ref<XFile> file;
   object_ref<XEvent> event;
@@ -554,6 +565,37 @@ AsyncReads& Async() {
   return a;
 }
 
+// ac1-nx (2026-12-27): the time of a large write, the first 64 of a run (a game writes its saves, little else).
+void NoteWrite(const XFile& file, uint32_t bytes, uint64_t us, X_STATUS result, int64_t waited_us) {
+  static std::atomic<uint32_t> logged{0};
+  if (logged.fetch_add(1, std::memory_order_relaxed) >= 64) return;
+  if (waited_us >= 0) {
+    REXKRNL_INFO("[save] file '{}': {} bytes written in {:.1f} ms in the background, {:.1f} ms after the call (result {:08X})",
+                 file.path(), bytes, us / 1000.0, waited_us / 1000.0, uint32_t(result));
+  } else {
+    REXKRNL_INFO("[save] file '{}': {} bytes written in {:.1f} ms in the call (result {:08X})", file.path(), bytes,
+                 us / 1000.0, uint32_t(result));
+  }
+}
+
+// ac1-nx (2026-12-27): one write of the queue (nt_write_async_min_kb): the same XFile::Write as the call's, then the status
+// block (the count before the status, which the game polls), then the event.
+void DoAsyncWrite(AsyncRead& r) {
+  uint32_t bytes_written = 0;
+  const uint64_t t0 = NowUs();
+  const X_STATUS result = r.file->Write(r.buffer, r.length, r.offset, &bytes_written, r.apc_context);
+  const uint64_t t1 = NowUs();
+  NoteWrite(*r.file, bytes_written, t1 - t0, result, int64_t(t1 - r.issued_us));
+  auto* iosb = r.memory->TranslateVirtual<X_IO_STATUS_BLOCK*>(r.iosb);
+  iosb->information = XFAILED(result) ? 0u : bytes_written;
+  std::atomic_thread_fence(std::memory_order_release);
+  iosb->status = result;
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+  if (r.event) {
+    r.event->Set(0, false);
+  }
+}
+
 void AsyncReadMain() {
   AsyncReads& a = Async();
   for (;;) {
@@ -563,6 +605,10 @@ void AsyncReadMain() {
       a.wake.wait(lock, [&] { return !a.queue.empty(); });
       r = std::move(a.queue.front());
       a.queue.pop_front();
+    }
+    if (r.write) {  // ac1-nx
+      DoAsyncWrite(r);
+      continue;
     }
     uint32_t bytes_read = 0;
     const uint64_t t0 = NowUs();
@@ -610,12 +656,12 @@ void QueueAsyncRead(AsyncRead&& r) {
       }));
       a.thread->set_name("rex io async");
       a.thread->Create();
-      REXKRNL_INFO("[io] async reads (pgr3_io_async_min_kb {}): the reading thread started",
-                   REXCVAR_GET(pgr3_io_async_min_kb));
+      REXKRNL_INFO("[io] async reads (pgr3_io_async_min_kb {}) and writes (nt_write_async_min_kb {}): the thread started",
+                   REXCVAR_GET(pgr3_io_async_min_kb), REXCVAR_GET(nt_write_async_min_kb));
     }
+    if (!r.write) a.issued.fetch_add(1, std::memory_order_relaxed);
     a.queue.push_back(std::move(r));
   }
-  a.issued.fetch_add(1, std::memory_order_relaxed);
   a.wake.notify_one();
 }
 
@@ -835,6 +881,14 @@ u32 NtCreateFile_entry(mapped_u32 handle_out, u32 desired_access,
   const uint64_t io_us_end = NowUs();
   NoteOpening(io_us_end - io_us_start, XSUCCEEDED(result), target_path);
   MaybeSummaryIo(io_us_end);
+  if (XSUCCEEDED(result) && (file_action == rex::filesystem::FileAction::kCreated ||
+                             file_action == rex::filesystem::FileAction::kOverwritten ||
+                             file_action == rex::filesystem::FileAction::kSuperseded)) {
+    // ac1-nx (2026-12-27): what making a file costs the calling thread, the first 64 of a run.
+    static std::atomic<uint32_t> logged{0};
+    if (logged.fetch_add(1, std::memory_order_relaxed) < 64)
+      REXKRNL_INFO("[save] file '{}' made in {:.1f} ms", target_path, (io_us_end - io_us_start) / 1000.0);
+  }
   object_ref<XFile> file = nullptr;
 
   X_HANDLE handle = X_INVALID_HANDLE_VALUE;
@@ -1197,15 +1251,42 @@ u32 NtWriteFile_entry(u32 file_handle, u32 event_handle, u32 apc_routine, mapped
     result = X_STATUS_INVALID_HANDLE;
   }
 
+  // ac1-nx (2026-12-27): an overlapped write completed in the background (nt_write_async_min_kb; DoAsyncWrite).
+  static const uint32_t async_bytes = uint32_t(std::max(0, REXCVAR_GET(nt_write_async_min_kb))) * 1024u;
+  if (XSUCCEEDED(result) && async_bytes && buffer_length >= async_bytes && !file->is_synchronous() &&
+      byte_offset_ptr && io_status_block && !(static_cast<uint32_t>(apc_routine) & ~1u) &&
+      XThread::GetCurrentThread()) {
+    if (ev) {
+      ev->Reset();  // NT: the event is cleared when the write is issued
+    }
+    io_status_block->status = X_STATUS_PENDING;
+    io_status_block->information = 0;
+    AsyncRead w;
+    w.write = true;
+    w.file = file;
+    w.event = ev;
+    w.memory = REX_KERNEL_MEMORY();
+    w.iosb = io_status_block.guest_address();
+    w.buffer = buffer.guest_address();
+    w.length = buffer_length;
+    w.offset = static_cast<uint64_t>(*byte_offset_ptr);
+    w.apc_context = apc_context.guest_address();
+    w.issued_us = NowUs();
+    QueueAsyncRead(std::move(w));
+    return X_STATUS_PENDING;
+  }
+
   // Execute write.
   if (XSUCCEEDED(result)) {
     // TODO(benvanik): async path.
     if (true || file->is_synchronous()) {
       // Synchronous request.
       uint32_t bytes_written = 0;
+      const uint64_t write_us = NowUs();
       result = file->Write(buffer.guest_address(), buffer_length,
                            byte_offset_ptr ? static_cast<uint64_t>(*byte_offset_ptr) : -1,
                            &bytes_written, apc_context.guest_address());
+      if (buffer_length >= 64 * 1024) NoteWrite(*file, bytes_written, NowUs() - write_us, result, -1);  // ac1-nx
 
       if (io_status_block) {
         io_status_block->status = result;

@@ -544,6 +544,7 @@ bool HostPathEntry::DeleteEntryInternal(Entry* entry) {
 }
 
 X_STATUS HostPathEntry::RenameEntryInternal(const std::vector<std::string_view>& path_parts) {
+  static_cast<HostPathDevice*>(device_)->DistrustListing();  // ac1-nx: a file may now be where the tree does not show it
   auto new_host_path = static_cast<HostPathDevice*>(device_)->host_path();
   for (const auto& path_part : path_parts) {
     new_host_path /= rex::to_path(path_part);

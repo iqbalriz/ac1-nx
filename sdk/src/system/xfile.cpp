@@ -10,6 +10,9 @@
  */
 
 #include <algorithm>  // port 630: std::min
+#include <atomic>  // ac1-nx
+#include <chrono>  // ac1-nx
+#include <string>  // ac1-nx
 #include <rex/cvar.h>
 #include <rex/filesystem/read_filter.h>  // port 630
 #include <rex/filesystem/vfs.h>
@@ -51,6 +54,19 @@ XFile::XFile() : XObject(kObjectType) {
 XFile::~XFile() {
   // TODO(benvanik): signal that the file is closing?
   async_event_->Set();
+  if (bytes_written_) {
+    // ac1-nx (2026-12-27): what closing a written file costs the closing thread, the first 64 of a run.
+    static std::atomic<uint32_t> logged{0};
+    if (logged.fetch_add(1, std::memory_order_relaxed) < 64) {
+      const std::string name = file_->entry() ? file_->entry()->path() : std::string();
+      const auto started = std::chrono::steady_clock::now();
+      file_->Destroy();
+      REXSYS_INFO("[save] file '{}' closed in {:.1f} ms ({} bytes written)", name,
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
+                  bytes_written_);
+      return;
+    }
+  }
   file_->Destroy();
 }
 
@@ -313,6 +329,7 @@ X_STATUS XFile::Write(uint32_t buffer_guest_address, uint32_t buffer_length, uin
       size_t(byte_offset), &bytes_written);
   if (XSUCCEEDED(result)) {
     position_ += bytes_written;
+    bytes_written_ += bytes_written;  // ac1-nx
   }
 
   XIOCompletion::IONotification notify;
