@@ -15,6 +15,9 @@ the switches from these numbers. The cities are not in it: run it again there.
   2^23 carried in a float register looks like that, and the flush makes it 0. SpongeBob's census showed 6,043 of them, was
   judged harmless, and the Switch build then lost four of its five heroes. So the Switch folders are configured with
   `-DBLUR_FPCR_ONE_MODE=OFF`. The price is the `msr fpcr` of those 72,000 switches.
+- Since 2026-12-26 the exact way is used instead: 37 functions whose scalar arithmetic stands between vector code are written in
+  forms that give the same bits in either mode (`fp_any_mode_functions`, docs/ac1-any-mode.md). In the town the switches had cost
+  3.2 to 3.7 ms of the game threads' time a frame.
 
 ## The relaxed floats and the float copies' flush
 

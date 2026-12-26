@@ -345,3 +345,7 @@
     overwriting itself made the difference. On the keep list of that check from now on.
   - everything on, 108 people, the marks checked at every op (`banjo_renut_tags_check` 1) with the narrowed tags of this game: 556,828 whole checks, 0
     changes without a mark; no error.
+  - same spot, 54 people, the PC program of test K's sources against this one, in turns: 92.4 against 74.9 ms of processor time a frame (-18.9 %), 53.95 against
+    56.13 fps.
+- 2026-12-26, 15:14: the third round's training build and run (`train20.sh`: instrumented NRO, 960 s in the emulator, the town with 54, then 103 people): no crash, no
+  error; 620 profile files, new ones for the bones and the sampler states.
