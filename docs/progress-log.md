@@ -349,3 +349,12 @@
     56.13 fps.
 - 2026-12-26, 15:14: the third round's training build and run (`train20.sh`: instrumented NRO, 960 s in the emulator, the town with 54, then 103 people): no crash, no
   error; 620 profile files, new ones for the bones and the sampler states.
+- 2026-12-26, 16:19: the third round's Switch builds with that profile (PGO + LTO): f72bfccf for the emulator (`RENUT_PREFETCH_PEEK` off), f6abb3c0 for the console (on;
+  test L). No function without its counts, fixed_ctx_check 0 / 0, 12,011 `prfm`.
+  - The first try stopped itself at 705 MB of free memory: ten of the big generated files at once. `JOBS=5` keeps 8.6 GB free and takes about as long.
+  - In the emulator, 700 s (`emu21.sh`: the next console test's steps in short, a walk, the menu, the sound to a file): no crash, no new error, pictures right, the menu opens,
+    changes and saves, no comb in the sound (0.6 dB on average, test K's 0.6).
+  - `ac1_query_direct = 2`: 2.3 million questions answered both ways, 5 with other samples, 2 of these with the old way's words 0 and 3 or its fence different. It
+    fits a pair of the GPU's that comes in between the two (the old way writes the blocks, adds them up and copies the sum, and another thread may ask the same query meanwhile); not
+    proven. The number comes from the same function both ways.
+  - `banjo_renut_fast_draw_verify` does nothing on the PC (0 fast draws there): it needs the Switch build.
