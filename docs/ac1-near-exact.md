@@ -49,3 +49,17 @@ All six channels are filled. The second half of step 5's check (audio_speaker_co
 Handle lookups 11,364 a second (149 found the lock taken), critical-section waits 2,480, mutant waits 8, PulseEvent and
 SignalObjectAndWait 0. Census fine for `kernel_handle_lookup_striped` and `kernel_critsec_direct_futex`; each goes on after
 its own clean run.
+
+## The picture: what the Switch build changes on purpose (the user's word)
+
+Built into the Switch's settings (`app/ac1_switch_defaults.toml`), off on the PC. The user played Damascus with them twice ("All
+fine", console tests 5 and 6, 2026-12-26); without them a full town runs at some 27 frames a second at the console's normal clocks.
+
+| Setting | What it changes | Back to the game's own |
+| --- | --- | --- |
+| `ac1_crowd_size = 0` ("Automatic") | the crowd follows the frame rate: from a quarter of the game's number of people to all of it, as many as leave 30 frames a second. The game's own rules add and take away people, only out of sight | 100 (game menu, "Crowd size") |
+| `ac1_far_shadows_every = 3` | the two shadow maps for more than 24 m are drawn every third frame: far away, a walking person's shadow is one or two frames behind | 1 (game menu, "Distant shadows") |
+| `ac1_hidden_test_every = 3` | the game's test of what stands behind walls is made every third frame, its last answer kept in between: an object may appear up to two frames late | 1 (`ac1.toml`) |
+| `banjo_renut_render_height_handheld = 576` | handheld, the 3D image has 1024x576 pixels; the HUD and the menus keep 1280x720 | 720 (game menu, the handheld resolution) |
+
+Not a change of the picture: `ac1_job_size`, `ac1_unpack_unlocked`, `ac1_even_images` (when a picture is shown, not what is in it).

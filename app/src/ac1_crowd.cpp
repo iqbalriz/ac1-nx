@@ -13,8 +13,9 @@
 // So a change in the menu acts while the game runs, by the game's own rules. 0x82521EB8 is reached by its vtable alone
 // (0x820B830C), so its entry in the function table is enough: no code generation. It runs a few hundred times a second.
 //
-// The crowd by the frame rate (ac1_crowd_auto, off by default): the percentage goes between ac1_crowd_auto_min and
-// ac1_crowd_size, so that 19 of 20 frames take no longer than ac1_crowd_auto_fps allows. Every 4 s of frames it takes the
+// The crowd by the frame rate (ac1_crowd_size = 0, the menu's "Automatic" and the Switch's default; or ac1_crowd_auto with a
+// size as its upper end): the percentage goes between ac1_crowd_auto_min and that size, so that 19 of 20 frames take no
+// longer than ac1_crowd_auto_fps allows. Every 4 s of frames it takes the
 // frame's own time (from the limiter's last release to the next arrival at it, waits for the renderer included), and moves
 // (ac1_crowd_rule.h): down when that is too long, from the number of people who are there; up when there is room and it is the
 // limit that keeps people away, but for a while not above the size that proved too much.
@@ -25,6 +26,7 @@
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
+#include <rex/platform.h>
 #include <rex/ppc.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
@@ -41,11 +43,11 @@
 REXCVAR_DEFINE_INT32(ac1_crowd_size, 100, "Assassin's Creed",
                      "NOT exact unless 100: the people the game keeps in the streets, in percent of its own number (its "
                      "regions' densities and its limit for the whole crowd, 120 people). Fewer: less CPU and GPU work in "
-                     "the towns. At once")
-    .range(10, 100);
+                     "the towns. 0: automatic, as many as leave ac1_crowd_auto_fps frames a second. At once")
+    .range(0, 100);
 REXCVAR_DEFINE_BOOL(ac1_crowd_auto, false, "Assassin's Creed",
                     "NOT exact: the crowd follows the frame rate: between ac1_crowd_auto_min and ac1_crowd_size, as many "
-                    "people as leave ac1_crowd_auto_fps frames a second. At once");
+                    "people as leave ac1_crowd_auto_fps frames a second. ac1_crowd_size = 0 is the same up to 100. At once");
 REXCVAR_DEFINE_INT32(ac1_crowd_auto_min, 25, "Assassin's Creed",
                      "ac1_crowd_auto: the smallest crowd, in percent of the game's own")
     .range(10, 100);
@@ -125,9 +127,16 @@ std::atomic<float> g_auto_percent{0.0f};
 std::map<uint32_t, std::pair<uint32_t, uint32_t>> g_auto_regions;  // under g_mutex, as the next two
 uint32_t g_auto_herder = 0, g_auto_members = 0;
 
+// The setting: whether the crowd follows the frame rate, and the largest size.
+bool Automatic() { return REXCVAR_GET(ac1_crowd_size) <= 0 || REXCVAR_GET(ac1_crowd_auto); }
+uint32_t Most() {
+  const int size = REXCVAR_GET(ac1_crowd_size);
+  return size <= 0 ? 100u : uint32_t(std::clamp(size, 10, 100));
+}
+
 uint32_t Percent() {
   const float now = g_auto_percent.load(std::memory_order_relaxed);
-  return now > 0.0f ? uint32_t(now + 0.5f) : uint32_t(REXCVAR_GET(ac1_crowd_size));
+  return now > 0.0f ? uint32_t(now + 0.5f) : Most();
 }
 
 std::atomic<bool> g_crowded{false};  // a herder has had 12 people: a town, not the few of a small scene
@@ -162,38 +171,63 @@ REX_FUNC(Ac1CrowdDensity) {
 struct RowText {
   const char* label;
   const char* help;
+  const char* automatic;
 };
 const RowText kRowText[blur::kMenuLanguages] = {
     {"Crowd size",
      "How many people the game keeps in the streets, compared with the original. Fewer people: a higher frame rate in the "
-     "towns. Takes effect at once; passers-by disappear only while they are out of sight."},
+     "towns. Takes effect at once; passers-by disappear only while they are out of sight."
+     " Automatic: as many as leave 30 frames a second.",
+     "Automatic"},
     {"Taille de la foule",
      "Le nombre de personnes que le jeu garde dans les rues, par rapport à l'original. Moins de monde : plus d'images par "
-     "seconde dans les villes. Effet immédiat ; les passants ne disparaissent que hors de vue."},
+     "seconde dans les villes. Effet immédiat ; les passants ne disparaissent que hors de vue."
+     " Automatique : autant que possible à 30 images par seconde.",
+     "Automatique"},
     {"Menschenmenge",
      "Wie viele Menschen das Spiel in den Straßen hält, verglichen mit dem Original. Weniger Menschen: eine höhere "
-     "Bildrate in den Städten. Wirkt sofort; Passanten verschwinden nur, wenn sie nicht zu sehen sind."},
+     "Bildrate in den Städten. Wirkt sofort; Passanten verschwinden nur, wenn sie nicht zu sehen sind."
+     " Automatisch: so viele, wie bei 30 Bildern pro Sekunde möglich sind.",
+     "Automatisch"},
     {"Dimensione della folla",
      "Quante persone il gioco mantiene nelle strade, rispetto all'originale. Meno persone: più fotogrammi al secondo nelle "
-     "città. Ha effetto subito; i passanti spariscono solo quando non sono visibili."},
+     "città. Ha effetto subito; i passanti spariscono solo quando non sono visibili."
+     " Automatica: quante ne consentono 30 fotogrammi al secondo.",
+     "Automatica"},
     {"Tamaño de la multitud",
      "Cuántas personas mantiene el juego en las calles, en comparación con el original. Menos gente: más fotogramas por "
-     "segundo en las ciudades. Tiene efecto de inmediato; los transeúntes solo desaparecen cuando no se ven."},
+     "segundo en las ciudades. Tiene efecto de inmediato; los transeúntes solo desaparecen cuando no se ven."
+     " Automática: tantas como permitan 30 fotogramas por segundo.",
+     "Automática"},
     {"Wielkość tłumu",
      "Ilu ludzi gra utrzymuje na ulicach w porównaniu z oryginałem. Mniej ludzi: więcej klatek na sekundę w miastach. "
-     "Działa od razu; przechodnie znikają tylko wtedy, gdy ich nie widać."},
+     "Działa od razu; przechodnie znikają tylko wtedy, gdy ich nie widać."
+     " Automatyczna: tylu, ilu pozwala utrzymać 30 klatek na sekundę.",
+     "Automatyczna"},
     {"Размер толпы",
      "Сколько людей игра держит на улицах по сравнению с оригиналом. Меньше людей — выше частота кадров в городах. "
-     "Действует сразу; прохожие исчезают, только когда их не видно."},
+     "Действует сразу; прохожие исчезают, только когда их не видно."
+     " Автоматически: столько, сколько возможно при 30 кадрах в секунду.",
+     "Автоматически"},
     {"Tamanho da multidão",
      "Quantas pessoas o jogo mantém nas ruas, em comparação com o original. Menos pessoas: mais fotogramas por segundo nas "
-     "cidades. Tem efeito imediato; os transeuntes só desaparecem quando não estão à vista."},
+     "cidades. Tem efeito imediato; os transeuntes só desaparecem quando não estão à vista."
+     " Automática: tantas quantas permitam 30 fotogramas por segundo.",
+     "Automática"},
     {"群衆の規模",
-     "街にいる人の数を、元のゲームに対する割合で設定します。人が少ないほど、街でのフレームレートが上がります。すぐに反映され、通行人は画面に映っていない時だけ消えます。"},
+     "街にいる人の数を、元のゲームに対する割合で設定します。人が少ないほど、街でのフレームレートが上がります。すぐに反映され、通行人は画面に映っていない時だけ消えます。"
+     "自動：毎秒30フレームを保てる人数になります。",
+     "自動"},
     {"군중 규모",
-     "거리에 있는 사람의 수를 원래 게임에 대한 비율로 정합니다. 사람이 적을수록 도시에서 프레임 속도가 올라갑니다. 바로 적용되며, 행인은 보이지 않을 때만 사라집니다."},
-    {"人群规模", "街道上的人数，按原版游戏的比例设定。人越少，城镇中的帧率越高。立即生效；行人只会在看不到时消失。"},
-    {"人群規模", "街道上的人數，按原版遊戲的比例設定。人越少，城鎮中的畫格率越高。立即生效；行人只會在看不到時消失。"},
+     "거리에 있는 사람의 수를 원래 게임에 대한 비율로 정합니다. 사람이 적을수록 도시에서 프레임 속도가 올라갑니다. 바로 적용되며, 행인은 보이지 않을 때만 사라집니다."
+     " 자동: 초당 30프레임을 유지할 수 있는 만큼.",
+     "자동"},
+    {"人群规模", "街道上的人数，按原版游戏的比例设定。人越少，城镇中的帧率越高。立即生效；行人只会在看不到时消失。"
+     "自动：在保持每秒 30 帧的前提下尽可能多。",
+     "自动"},
+    {"人群規模", "街道上的人數，按原版遊戲的比例設定。人越少，城鎮中的畫格率越高。立即生效；行人只會在看不到時消失。"
+     "自動：在保持每秒 30 格的前提下盡可能多。",
+     "自動"},
 };
 
 // The second row, under the crowd's: ac1_far_shadows_every (ac1_shadows.cpp).
@@ -252,6 +286,14 @@ const ShadowText kShadowText[blur::kMenuLanguages] = {
      "每格", "每兩格", "每三格"},
 };
 
+// Both rows always leave their value in the player's file (Setting::always_in_file): left out when it is the default, a
+// choice would turn into the built-in one at the next start wherever the two are not the same (app/ac1_switch_defaults.toml).
+#if REX_PLATFORM_SWITCH
+constexpr bool kOnSwitch = true;
+#else
+constexpr bool kOnSwitch = false;
+#endif
+
 void AddRows(std::vector<blur::GameMenuDialog::Setting>& settings, int language, const std::string&) {
   language = language >= 0 && language < blur::kMenuLanguages ? language : 0;
   const RowText& text = kRowText[language];
@@ -259,10 +301,10 @@ void AddRows(std::vector<blur::GameMenuDialog::Setting>& settings, int language,
   row.label = text.label;
   row.help = text.help;
   row.key = "ac1_crowd_size";
+  row.choices.push_back({text.automatic, "0", "0"});
   for (const char* percent : {"25", "35", "50", "75", "100"})
     row.choices.push_back({std::string(percent) + " %", percent, percent});
-  row.default_choice = 4;
-  row.always_in_file = false;
+  row.default_choice = kOnSwitch ? 0 : 5;
   // under the resolutions, the other rows that trade picture for speed
   auto place = settings.end();
   for (auto i = settings.begin(); i != settings.end(); ++i)
@@ -276,7 +318,7 @@ void AddRows(std::vector<blur::GameMenuDialog::Setting>& settings, int language,
   second.help = shadow.help;
   second.key = "ac1_far_shadows_every";
   second.choices = {{shadow.every, "1", "1"}, {shadow.second, "2", "2"}, {shadow.third, "3", "3"}};
-  second.always_in_file = false;
+  second.default_choice = kOnSwitch ? 2 : 0;
   settings.insert(place, std::move(second));
 }
 
@@ -301,7 +343,7 @@ void CrowdFrame(double ms) {
     times.clear();
     window = 0;
   };
-  if (!REXCVAR_GET(ac1_crowd_auto)) {
+  if (!Automatic()) {
     if (g_auto_percent.load(std::memory_order_relaxed) > 0.0f) {
       g_auto_percent.store(0.0f, std::memory_order_relaxed);
       by_limit = {};
@@ -309,7 +351,7 @@ void CrowdFrame(double ms) {
     }
     return;
   }
-  const float most = float(REXCVAR_GET(ac1_crowd_size));
+  const float most = float(Most());
   const float least = std::min(float(REXCVAR_GET(ac1_crowd_auto_min)), most);
   float percent = g_auto_percent.load(std::memory_order_relaxed);
   if (percent <= 0.0f)
@@ -371,7 +413,8 @@ void RegisterCrowd() {
     REXLOG_WARN("[ac1] ac1_crowd_size: the game's function could not be replaced, the crowd stays the game's");
     return;
   }
-  REXLOG_INFO("[ac1] crowd size {} % (ac1_crowd_size)", REXCVAR_GET(ac1_crowd_size));
+  REXLOG_INFO("[ac1] crowd size {} % (ac1_crowd_size {}{})", Most(), REXCVAR_GET(ac1_crowd_size),
+              Automatic() ? ", by the frame rate" : "");
 }
 
 }  // namespace ac1

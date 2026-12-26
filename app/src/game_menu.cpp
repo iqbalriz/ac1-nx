@@ -589,7 +589,12 @@ std::vector<Setting> MakeSettings(const std::string& file) {
   add(T_HANDHELD, "banjo_renut_render_height_handheld", false,
       {C("960x540", "540", "540"), C("1024x576", "576", "576"), C("1088x612", "612", "612"),
        C("1152x648", "648", "648"), C("1216x684", "684", "684"), C("1280x720", "720", "720")},
-      5, Tr(H_HANDHELD));
+#if REX_PLATFORM_SWITCH
+      1,  // ac1-nx (2026-12-27): 1024x576, the built-in one (app/ac1_switch_defaults.toml)
+#else
+      5,
+#endif
+      Tr(H_HANDHELD));
   // rr6-nx (2026-11-22, the user: "a separate toggle for handheld and docked dynamic resolution"): each mode's switch
   // under its fixed resolution; the help says its range (banjo_renut_dynamic_*_low / _high, as set).
   const auto lines = [](const char *key) { return std::atoi(rex::cvar::GetFlagByName(key).c_str()); };
@@ -887,6 +892,17 @@ void AddGameMenuFonts(ImFontAtlas* atlas) {
         builder.AddText(kMenuTextTable[lang][i]);
     for (const char* n : kMenuLanguageNames)
       builder.AddText(n);
+    // ac1-nx (2026-12-27): and of the rows whose texts are not in that table (the game's own, the per-mode ones, the frame
+    // generation's): in Korean and traditional Chinese, which have no range below, their other letters had no glyph.
+    const int in_use = g_lang;
+    g_lang = lang;
+    for (const Setting& s : MakeSettings("")) {
+      builder.AddText(s.label.c_str());
+      builder.AddText(s.help.c_str());
+      for (const Choice& c : s.choices)
+        builder.AddText(c.label.c_str());
+    }
+    g_lang = in_use;
     if (lang == 8)
       builder.AddRanges(atlas->GetGlyphRangesJapanese());
     if (lang == 10 || lang == 11)

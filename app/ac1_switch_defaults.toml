@@ -102,9 +102,9 @@ ssasr_tags_narrow_map = "3=0x2954+4;6=0x2948+4;9=0x293C+4;11=0x2934+4,0x2E5C+8;1
 # What makes a full town reach 30 frames a second at the console's normal clocks. NOT the Xbox 360's picture: the user played the
 # town with it twice ("All fine", console tests 5 and 6, 2026-12-26). The game menu's settings go before these.
 # The crowd follows the frame rate: from a quarter of the game's own to all of it, as many people as leave 30 frames a second.
-ac1_crowd_auto = true
+# 0 is the menu's "Automatic"; a size picked there stays as it is.
+ac1_crowd_size = 0
 ac1_crowd_auto_min = 25
-ac1_crowd_size = 100
 # Handheld: 576 lines, the HUD and the menus still at the screen's own 720.
 banjo_renut_render_height_handheld = 576
 # The sun's far shadow maps, and the game's test of what is hidden, made every third frame.
