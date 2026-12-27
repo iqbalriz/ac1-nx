@@ -26,6 +26,7 @@ extern "C" void RexSwitchPerfCount(unsigned id);
 extern "C" void RexSwitchPerfHitch(uint64_t start, uint64_t end);
 namespace ac1 {  // src/ac1_stutter.cpp
 void StutterFrame(double ms, double limiter_ms, double render_ms, double gpu_ms, uint64_t from, uint64_t to);
+void ThreadOrderFrame();  // ac1_threads.cpp
 }
 #if REX_PLATFORM_SWITCH
 static inline uint64_t ReadSystemTick() {
@@ -184,6 +185,9 @@ void OnGameFrame() {
   // culdcept-nx (2026-11-19): banjo_renderdoc_game_s's frame tick. Its only caller was N&B's appMainDraw hook
   // (renut_engine/FPS.cpp, not built since katamari-nx), so the key captured nothing; the Swap is every port's frame.
   banjo::renderdoc::GameFrame();
+#if REX_PLATFORM_SWITCH
+  ac1::ThreadOrderFrame();  // ac1_tasks_first
+#endif
   State& s = S();
   std::lock_guard lock(s.mutex);
   const auto now = Clock::now();
