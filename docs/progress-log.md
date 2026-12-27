@@ -497,3 +497,5 @@
   off either, probably because a lamp that is wholly hidden is left out with its glow (renut_occlusion_real; the PC, without counts, draws all 18 at the well). An old run (black_f) shows them just after a jump of the camera.
   `ac1_diag_nothing_hidden` makes every object visible for that test (`out/emu_glow2.toml`); it waits for memory (5.6 GB free of the 12 the emulator needs).
 - 2026-12-27, 18:00: the console's build with both (`use2`, NRO testP 9feac9cc, 81,255,963 bytes); fixed registers checked; not on the console yet.
+- 2026-12-27, 18:31 to 18:37: the lamps' fix PROVEN in the emulator (`out/emu_glow2.toml`, nothing hidden, Jerusalem): with `ac1_real_glow_tests` off (12 to 20 s and 40 to 48 s of the town) false glows stand on the wall
+  right of the well (captures 256 to 260) and over the door by the stairs (282 to 288); with it on they are gone in the next capture (262, 291) and in all the others; lamps in plain view glow throughout. About half of the counts are 0. No crash.
