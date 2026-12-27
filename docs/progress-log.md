@@ -520,3 +520,7 @@
   - Whole run, 2-minute windows: 29.2 to 29.9 fps. 408 frames over 45 ms besides the captures; in 288 of them the Loading thread had more than 25 ms of a core: streaming is what is left.
   - Main pass, mean of the ten captured frames (24 ms): 8F44C6D4C2E3DC77 2.6 ms, 15D5B7DB055A0E57 2.5, 91A4DC843498F1C8 1.7, 4B9A31DDF44A85D7 1.7; depth resolves 1.3; the glow's shrinking 1.1.
   - Next: new shader lists from the console's own list (`out/lists/run10_pipeline_list.bin`, 104 MB). Settings for plain play without the measuring: `ac1/out/console_test1/ac1_play30.toml`.
+- 2026-12-28, 00:27 to 01:20: shader lists from the console's own pipeline list after test 10 (74,099 records, 2,464 different stage variants needed by one or other pipeline). `tools/predict_curve.py`: the release's present list (pkg1, an emulator
+  run without a town) reaches at most 73.0 % of them, at any size; the console's list of test 8, before the first visit to the Kingdom, 95 % at score >= 0.1925, 97 % at 0.1477, 99 % at 0.0395.
+  From the list of test 10 with those scores and the release's arguments: 103,192 stage variants (95 %) and 162,746 (99 %); the present package has 79,301. `out/lists/predicted_run10_99.txt`.
+  For the release: `LIST=../out/lists/run10_pipeline_list.bin PRED=../out/lists/predicted_run10_99.txt COV="--coverage 95:0.1925 --coverage 99:0.0395" make_release.sh`.
