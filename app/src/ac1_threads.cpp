@@ -48,6 +48,7 @@ void ThreadOrderFrame() {
   const char* names[160];
   const size_t n = RexSwitchPerfThreads(handles, names, 160);
   int raised = 0, lowered = 0, moved = 0, failed = 0;
+  const u32 cores = RexSwitchProcessCoreMask();
   for (size_t i = 0; i < n; ++i) {
     if (std::strncmp(names[i], "TaskThread", 10) == 0 || std::strncmp(names[i], "XT@", 3) == 0) {
       s32 now = 0;
@@ -63,19 +64,19 @@ void ThreadOrderFrame() {
       u64 mask = 0;
       if (R_FAILED(svcGetThreadCoreMask(&preferred, &mask, handles[i])))
         continue;
-      const bool shares = (mask & 8) != 0, share = (want & 2) != 0;
+      const bool shares = (mask & 8) != 0, share = (want & 2) != 0 && (cores & 8) != 0;  // no fourth core: nothing to share
       if (shares == share)
         continue;
-      if (share ? RexSwitchShareSystemCoreOf(handles[i], RexSwitchProcessCoreMask())
-                : R_SUCCEEDED(svcSetThreadCoreMask(handles[i], -1, RexSwitchProcessCoreMask() & 7)))
+      if (share ? RexSwitchShareSystemCoreOf(handles[i], cores)
+                : R_SUCCEEDED(svcSetThreadCoreMask(handles[i], -1, cores & 7)))
         ++moved;
       else
         ++failed;
     }
   }
   if (want != applied || raised || moved || failed)
-    REXLOG_INFO("[ac1] thread order {}: {} threads to 0x3A, {} back to 0x3B, Loading's cores changed {} times{}", want, raised, lowered,
-                moved, failed ? ", some calls FAILED" : "");
+    REXLOG_INFO("[ac1] thread order {}: {} threads to 0x3A, {} back to 0x3B, Loading's cores changed {} times (the program's cores {:#x}){}", want,
+                raised, lowered, moved, cores, failed ? ", some calls FAILED" : "");
   applied = want;
 #endif
 }
