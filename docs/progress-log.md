@@ -533,3 +533,6 @@
   - Of the 64 programs the console compiled in test 10 the set has 63. (Not a blind test: its list is the one written in that run.)
 - The late frames of test 10 while something loads (289 of 379 without the captures): Loading uses 48.4 ms of processor in a frame of 57.1 ms, the five task threads 90.6, the renderer 20.9 (`../out/play/loadagg.py`); task threads stand ready without a core for up to 20 ms.
   All are at 0x3B, the lowest priority allowed on cores 0-2. `ac1_tasks_first` (`app/src/ac1_threads.cpp`, off): bit 0 raises the task threads and the sound's to 0x3A, bit 1 lets Loading use the fourth core. To be measured on the console.
+- 2026-12-28, 03:32 to 03:39: the same rehearsal with `banjo_deko3d_early_z = true`, as on the console (emulator build 7bd85efd): no run-time compile at all with the new set. `ac1_tasks_first` changed 0, 1, 3, 0, 2 in the run: 10 threads up and
+  back down, no crash, no standstill. The fourth core's bit does nothing there (three cores for a program in Ryujinx): first tried on the console.
+- Test 11, prepared: `../out/console_test1/ac1_run11.toml`, `ac1_tasks_first` 0, 1, 3, 3, 1, 0 in steps of 45 s, late frames recorded; the shader file is the card's own and the new set together (`../out/play/mergecache.py CARD NEW OUT`).
