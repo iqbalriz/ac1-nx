@@ -18564,7 +18564,8 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
       c.on = REXCVAR_GET(banjo_renut_fast_draw) && REXCVAR_GET(banjo_renut_persistent_shared) &&
              REXCVAR_GET(banjo_renut_fetch_data_unread) && REXCVAR_GET(banjo_renut_chain_reuse);
       c.draw_log = !REXCVAR_GET(banjo_renut_lean_diagnostics) || REXCVAR_GET(banjo_renut_diag_draw_log_s) > 0 ||
-                   !REXCVAR_GET(renut_diag_ps_constants).empty();  // port 444: LogPsConstants is the full path's
+                   !REXCVAR_GET(renut_diag_ps_constants).empty() ||  // port 444: LogPsConstants is the full path's
+                   !REXCVAR_GET(banjo_renut_diag_skip_shaders).empty();  // ac1-nx: so is the skip (fast draws were not left out)
       c.census = REXCVAR_GET(banjo_renut_diag_fast_census) || UnleashedCensusOn();
       c.verify = REXCVAR_GET(banjo_renut_fast_draw_verify);
       return c;

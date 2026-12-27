@@ -470,3 +470,10 @@
   double) leaves in r3, and its one caller, 827198B0, does not read it. Both are on the check's keep list now.
   Acre 416 M calls: 82290460 alone again. The registers a copy leaves dead overwritten (Jerusalem, Damascus) and everything on as on the console with every mark checked
   (Jerusalem, 108 people): 0 differences. No crash in the six runs, eight places each, five minutes of walking, climbing and fighting.
+- 2026-12-27, 07:00 to 14:40: **flat black ground (33,33,33) beside the well in Jerusalem (48.8, 72.1), in Ryujinx only: Ryujinx's fault, not the port's.** The PC draws it right.
+  One draw makes it: 64 indices, vs 7B2620A7E9BDE6EB, ps 515A6CCC2DC7B073, opaque, alpha to coverage (drawn as an alpha test at 0.5). Its vertices, fetches, constants and textures are the PC's (hashes equal), its compiled
+  variants in the cache equal a fresh compile. The alpha level makes no difference (0.5 to 1.5). The piece is draw 1075, the ground 1418 and 1419: it paints nothing but its depth is written, so the ground behind it fails the depth test.
+  Why: the see-through draws with the same shader write no depth, so their variant asks for early depth tests (constant 909). The two variants are the same code to the last byte (487FED90F56BC8FB, C6EE979057A973F6: one byte of the DKSH differs,
+  the early flag); Ryujinx takes one for the other. With `banjo_deko3d_early_z = false` the black is gone (about 17,000 flat points in the picture's part, 13 to 94 without). libdeko3d sends the flag at every bind of a pixel shader, so the console should not have
+  it (read in its code; not yet seen on the console). **Emulator tests of pictures: `banjo_deko3d_early_z = false`**; the default stays on. The diagnostics used are not in the tree (`out/play/diag_black_ground.patch`), but for one line: `banjo_renut_diag_skip_shaders` now
+  also leaves out the fast path's draws.
