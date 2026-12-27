@@ -195,7 +195,7 @@ def write_cache(path, entries, dict_bytes=None, level=19, jobs=8):
             out += struct.pack('<QI', key, len(entries[key])) + entries[key]
     else:
         from compression import zstd
-        zdict = zstd.ZstdDict(bytes(dict_bytes))
+        zdict = zstd_dict(dict_bytes)
 
         def pack(key):
             frame = zstd.compress(entries[key], level=level, zstd_dict=zdict)
@@ -1361,6 +1361,11 @@ def main():
     if a.merge and len(work) <= 32:
         for key, _, _ in work:  # 2026-10-20: the few a merge compiles, by name (what the lists alone did not give)
             print(f'  to compile: {key:016X} {names.get(key, "?")}')
+    # ac1-nx (2026-12-28): the dictionary read and tried before the compiles (a bad one lost an hour and a half of them)
+    dict_bytes = open(a.dksh_dict, 'rb').read() if a.dksh_dict else None
+    if dict_bytes:
+        from compression import zstd
+        zstd.compress(b'DKSH', level=a.dksh_level, zstd_dict=zstd_dict(dict_bytes))
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
         for i, (key, dksh, err) in enumerate(ex.map(compile_one, work)):
@@ -1374,7 +1379,6 @@ def main():
                 print(f'  {i + 1}/{len(work)}', flush=True)
     if a.prune:
         entries = {k: v for k, v in entries.items() if k in todo}
-    dict_bytes = open(a.dksh_dict, 'rb').read() if a.dksh_dict else None
     size = write_cache(a.out, entries, dict_bytes, a.dksh_level, a.jobs)
     print(f'deko3d_variant_cache: {len(entries)} variants, {size >> 10} KB -> {a.out} ({failed} failed'
           + (f'; version 2, compressed at zstd {a.dksh_level} against {a.dksh_dict})' if dict_bytes else ')'))
