@@ -249,6 +249,9 @@ namespace plume {
     void Deko3DSetImageBestFit(bool on) { g_imageBestFit.store(on, std::memory_order_relaxed); }
     static std::atomic<bool> g_imageSpare{true};  // blur-nx (2026-11-18): Deko3DSetImageSpareChunk
     void Deko3DSetImageSpareChunk(bool on) { g_imageSpare.store(on, std::memory_order_relaxed); }
+    // ac1-nx (2026-12-27): plume_deko3d.h, Deko3DSetSpareRule
+    static std::atomic<bool> g_spareSettled{true};
+    static std::atomic<uint64_t> g_heapRoomLimit{uint64_t(256) << 20};
 
     void Deko3DSetRegionBestFit(bool on) {  // sasrt-nx (2026-11-09 night; port 58): plume_deko3d.h
         std::lock_guard<std::mutex> lock(g_regionMutex);
@@ -2065,16 +2068,28 @@ namespace plume {
     // banjo-nx (2026-10-28, the console's OOM): what the heap's room is short of: the image heap's empty chunks go back
     // below it (the application's rule for its own spares, f7b), and kept above it (a chunk given back is made again by
     // the next texture: a 64 MB allocation and a GPU mapping).
-    static bool heapRoomShort() {
+    static uint64_t heapRoom() {
         char *brk = static_cast<char *>(sbrk(0));
-        const uint64_t room = (brk && fake_heap_end > brk) ? uint64_t(fake_heap_end - brk) : 0;
-        return room < (uint64_t(256) << 20);
+        return (brk && fake_heap_end > brk) ? uint64_t(fake_heap_end - brk) : 0;
+    }
+    static uint64_t heapRoomLimit() { return g_heapRoomLimit.load(std::memory_order_relaxed); }
+    static bool heapRoomShort() { return heapRoom() < heapRoomLimit(); }
+    void Deko3DSetSpareRule(bool settled, int32_t limitMb) {
+        g_spareSettled.store(settled, std::memory_order_relaxed);
+        g_heapRoomLimit.store(limitMb < 0 ? heapRoom() - std::min(heapRoom(), uint64_t(8) << 20) : uint64_t(limitMb ? limitMb : 256) << 20,
+                              std::memory_order_relaxed);
+        logf("image heap: spare rule %s, room %" PRIu64 " MB, limit %" PRIu64 " MB", settled ? "settled" : "as before",
+             heapRoom() >> 20, heapRoomLimit() >> 20);
     }
 
-    uint64_t Deko3DDevice::releaseEmptyChunksLocked() {
+    uint64_t Deko3DDevice::releaseEmptyChunksLocked(bool keepOne) {
         uint64_t freed = releaseTargetCacheLocked();  // sasrt-nx (2026-11-11, Deko3DSetTargetBlockCacheMb)
         for (Chunk &c : chunks) {
             if (c.block && c.freeList.size() == 1 && c.freeList[0].first == 0 && c.freeList[0].second == c.size) {
+                if (keepOne && !c.dedicated && c.size == ImageChunkSize) {
+                    keepOne = false;
+                    continue;
+                }
                 destroyBlock(c.block);
                 freed += c.size;
                 c.block = nullptr;
@@ -2167,7 +2182,10 @@ namespace plume {
             lock.unlock();
             DkMemBlock block = nullptr;
             const uint64_t t0 = armGetSystemTick();
-            if (!heapRoomShort() && g_imageSpare.load(std::memory_order_relaxed)) {
+            // ac1-nx (2026-12-27, console test 9): only if the room stays above the limit with it. At the limit the spare was
+            // made (17 to 40 ms, a GPU mapping) and given back by the next freed texture, over and over: 150 times in 80 s.
+            if (heapRoom() >= heapRoomLimit() + (g_spareSettled.load(std::memory_order_relaxed) ? 2 * uint64_t(ImageChunkSize) : 0) &&
+                g_imageSpare.load(std::memory_order_relaxed)) {
                 t_inImageAlloc = true;  // no empty chunks given back to make a spare one
                 block = makeBlock(ImageChunkSize, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, "image heap chunk (ahead)");
                 t_inImageAlloc = false;
@@ -2181,8 +2199,15 @@ namespace plume {
                     c.block = block;
                     c.size = ImageChunkSize;
                     c.freeList.push_back({0, ImageChunkSize});
-                    chunks.push_back(std::move(c));
-                    n = chunks.size();
+                    for (size_t i = 0; i < chunks.size() && !n; i++)  // ac1-nx (2026-12-27): a freed chunk's place first
+                        if (!chunks[i].block && chunks[i].size == 0) {
+                            chunks[i] = std::move(c);
+                            n = i + 1;
+                        }
+                    if (!n) {
+                        chunks.push_back(std::move(c));
+                        n = chunks.size();
+                    }
                 }
                 logf("image heap: chunk %zu of %u MiB made ahead in %.1f ms (Deko3DSetImageSpareChunk)", n,
                      ImageChunkSize >> 20, ms);
@@ -2539,8 +2564,10 @@ namespace plume {
         retired.resize(kept);
         // banjo-nx (2026-10-28, the console's OOM): chunks emptied by those, back to the heap while its room is short.
         if (freed_images && heapRoomShort()) {
+            // ac1-nx (2026-12-27): one empty chunk stays while there is some room, or the next texture makes it again at once,
+            // on its own thread with the lock held.
             std::lock_guard<std::mutex> heap(heapMutex);
-            releaseEmptyChunksLocked();
+            releaseEmptyChunksLocked(g_spareSettled.load(std::memory_order_relaxed) && heapRoom() >= heapRoomLimit() / 2);
         }
     }
 

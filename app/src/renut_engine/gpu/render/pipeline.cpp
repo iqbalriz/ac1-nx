@@ -2002,26 +2002,55 @@ void PipelineShaderLoaded(const ShaderCacheEntry *entry) {
 
 // banjo-nx (2026-10-28, the heap): see render/pipeline.h.
 std::atomic<uint64_t> g_prebuilt_released{0};
+REXCVAR_DEFINE_INT32(ac1_prebuild_release_room_mb, 256, "AC1/Enhancements",
+                     "banjo_renut_prebuild_release_s: the unused prebuilt pipelines go back when the heap's room is below this "
+                     "many MB (256: the base's)")
+    .range(0, 2048)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ac1_spare_chunk_settled, true, "AC1/Enhancements",
+                    "Near the heap's limit the image heap's spare chunk is not made and given back in turns "
+                    "(plume_deko3d.h, Deko3DSetSpareRule). false: as before")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_INT32(ac1_diag_heap_limit_mb, 0, "AC1/Enhancements",
+                     "Diagnostic: the heap room below which the image heap gives chunks back. 0: 256 MB; -1 or -2: 8 MB under "
+                     "the present room (each change of the value looks again)")
+    .range(-2, 3000)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+// ac1-nx (2026-12-27, console test 9): 37,101 of them given back at once held the picture for 347 ms (9 us each). A few a frame.
+constexpr size_t kReleasedAFrame = 64, kLookedAtAFrame = 2048;
 void ReleaseIdlePrebuiltPipelines() {
+#if defined(PLUME_DEKO3D)
+  {
+    static bool settled = true;
+    static int32_t heap_limit = 0;
+    const bool want = REXCVAR_GET(ac1_spare_chunk_settled);
+    const int32_t want_limit = REXCVAR_GET(ac1_diag_heap_limit_mb);
+    if (want != settled || want_limit != heap_limit) [[unlikely]]
+      plume::Deko3DSetSpareRule(settled = want, heap_limit = want_limit);
+  }
+#endif
   static int64_t next_ms = 0;
+  static size_t cursor = 0;  // the pass's place in the jobs; 0: no pass under way
   const uint32_t limit_s = banjo::renut_gpu::PrebuildReleaseSeconds();
   if (!limit_s)
     return;
   const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                           std::chrono::steady_clock::now().time_since_epoch())
                           .count();
-  if (now < next_ms)
+  if (!cursor && now < next_ms)
     return;
   const bool low = banjo::renut_gpu::MemoryLow();  // sasrt-nx (2026-11-09, sasrt_memory_governor; port 58)
-  next_ms = now + (low ? 5000 : 20000);
+  if (!cursor)
+    next_ms = now + (low ? 5000 : 20000);
   // banjo-nx (2026-10-28, f7b): only when the heap is short: its room (what sbrk has not handed out yet, as
   // QueryGpuMemory's budget) below 256 MB. Given back with room to spare, a scene visited again rebuilt hundreds of them
   // at once. Off the Switch: never (no fixed heap).
 #if defined(__SWITCH__)
-  {
+  if (!cursor) {
+    static const uint64_t mark = uint64_t(std::max(0, int(REXCVAR_GET(ac1_prebuild_release_room_mb)))) << 20;
     const char *top = static_cast<const char *>(sbrk(0));
     const uint64_t room = (top && fake_heap_end > top) ? uint64_t(fake_heap_end - top) : 0;
-    if (room >= (uint64_t(256) << 20) && !low)  // port 58: the governor's figure counts the GPU region too
+    if (room >= mark && !low)  // port 58: the governor's figure counts the GPU region too
       return;
   }
 #else
@@ -2030,13 +2059,17 @@ void ReleaseIdlePrebuiltPipelines() {
   std::vector<std::unique_ptr<plume::RenderPipeline>> gone;
   {
     std::lock_guard lock(g_prebuild.mutex);
-    for (const auto &job : g_prebuild.jobs) {
+    const size_t count = g_prebuild.jobs.size(), stop = std::min(count, cursor + kLookedAtAFrame);
+    while (cursor < stop && gone.size() < kReleasedAFrame) {
+      const auto &job = g_prebuild.jobs[cursor++];
       if (job->stage != Job::Stage::Done || !job->pipeline || now - job->done_ms < int64_t(limit_s) * 1000)
         continue;
       gone.push_back(std::move(job->pipeline));
       job->stage = Job::Stage::Pending;
       job->released = true;
     }
+    if (cursor >= count)
+      cursor = 0;  // the pass is over
   }
   g_prebuilt_released.fetch_add(gone.size(), std::memory_order_relaxed);
   // (destroyed here, outside the prebuild lock: no draw ever bound them)

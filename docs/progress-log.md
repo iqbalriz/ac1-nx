@@ -503,3 +503,7 @@
 - 2026-12-27, 19:50 to 20:05: **console test 9** (testP 9feac9cc, player's settings, free walk, stock clocks): the user: "Both look right" (no lamp through a wall, no ghost above Altair). Jerusalem 29.5 to 29.8 fps in windows of 2 minutes;
   the Kingdom, entered at 540 s, 24 to 28 fps for 70 s, then near 30 (render thread 23 ms, GPU 25 ms, the frame 39 ms); no errors. New: the heap's room fell under 256 MB at 706 s: 37,101 unused prebuilt pipelines given back in one
   frame (347 ms), the spare image chunk made and given back 150 times in 80 s, 31 stutters a minute (7 to 16 before). Mended in the sources (a few pipelines a frame, from 448 MB on; the spare only with 64 MB over the limit), being tested.
+- 2026-12-27, 20:30 to 23:17: the memory fix (`ac1_spare_chunk_settled`, `ac1_prebuild_release_room_mb = 448`, 64 pipelines a frame). Emulator, Jerusalem, two runs of 325 s (`out/emu_mem.toml`, `out/emu_mem2.toml`): no crash, no new
+  error, the pipelines given back in portions. NOT proven there: the spare chunk's loop itself. With the limit held 8 MB under the room, the old rule made one chunk and gave it back once in 25 s, the new one made none. That
+  the new rule cannot go in turns follows from its condition (made only with 64 MB over the limit, takes 32), but whether the stutters after 12 minutes are gone only the console can show, in a walk of more than 15 minutes.
+  The console's build with it: testR 64beaef0 (`use2`); fixed registers checked.

@@ -1051,7 +1051,7 @@ namespace plume {
         std::vector<GuardedBlock> guarded;
         // banjo-nx (2026-10-28, the console's OOM).
         // Frees the image heap's empty chunks (heapMutex held); the bytes given back.
-        uint64_t releaseEmptyChunksLocked();
+        uint64_t releaseEmptyChunksLocked(bool keepOne = false);
         bool imageAlloc(uint32_t size, uint32_t alignment, Deko3DImageAlloc &out, bool dedicated = false);
         void retire(const Deko3DImageAlloc &image, DkMemBlock block);
         void collectRetired();
@@ -1379,6 +1379,10 @@ namespace plume {
     // have made a chunk (a 32 MB block, 20-38 ms on the console, the heap's lock held) finds room. Not while the heap's
     // room is short; the governor's Deko3DReleaseEmptyImageChunks gives the spare back too. On by default.
     void Deko3DSetImageSpareChunk(bool on);
+    // ac1-nx (2026-12-27, console test 9): settled (the default): with the heap's room near its limit the spare chunk is made
+    // only if the room stays above the limit with it, and one empty chunk is kept above half the limit. false: as before
+    // (made and given back in turns, 150 times in 80 s). limitMb: 0 the 256 MB, below 0 just under the present room (a test).
+    void Deko3DSetSpareRule(bool settled, int32_t limitMb);
     // sasrt-nx (2026-11-09; port 58): render and depth targets of 1 MB and more in a chunk of their own (on by default),
     // so a target the renderer retires (a resolution change's set, an idle scale's) gives its memory back to the GPU
     // region at once, for buffers too, instead of a hole in a shared image chunk that only images can use; and the
