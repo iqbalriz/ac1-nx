@@ -62,6 +62,11 @@ REXCVAR_DEFINE_DOUBLE(deadpool_frame_diag_at_s, 0.0, "Nuts&Bolts/Debug",
                       "logs/frame_diag_<time>.log (GPU time by pass and shader, deko3d counters and command trace, every "
                       "pass, clear, resolve and draw); 0 = never")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// ac1-nx (2026-12-28): more than one capture a run, from the test schedule (ac1_set_at, "60:ac1_frame_diag=1;90:ac1_frame_diag=2").
+REXCVAR_DEFINE_INT32(ac1_frame_diag, 0, "AC1/Enhancements",
+                     "Diagnostic: each change to another value but 0 captures one frame as deadpool_frame_diag_at_s does")
+    .range(0, 1000)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 namespace renut::gpu::gpu_profile {
 
@@ -579,8 +584,14 @@ void BeginList(VideoState &s) {
         RequestFrameDiagCapture();
       }
     }
+    static int32_t diag_asked = 0;
+    if (const int32_t ask = REXCVAR_GET(ac1_frame_diag); ask != diag_asked) [[unlikely]] {
+      diag_asked = ask;
+      if (ask)
+        RequestFrameDiagCapture();
+    }
     uint8_t expected = static_cast<uint8_t>(DiagState::Armed);
-    if (diag_at_s > 0.0 &&
+    if ((diag_at_s > 0.0 || diag_asked) &&
         g_diag_state.compare_exchange_strong(expected, static_cast<uint8_t>(DiagState::Recording),
                                              std::memory_order_acq_rel)) {
       slot.diag_capture = true;
