@@ -175,7 +175,9 @@ ZSTD_MAGIC = bytes.fromhex('28b52ffd')
 
 def zstd_dict(content):
     from compression import zstd
-    return zstd.ZstdDict(bytes(content))
+    # ac1-nx (2026-12-28): the installer page's own dictionaries (make_release.py --made-dicts) are plain content without
+    # zstd's dictionary head: ZSTD_createDDict takes both, Python must be told
+    return zstd.ZstdDict(bytes(content), is_raw=bytes(content[:4]) != bytes.fromhex('37a430ec'))
 
 
 def zstd_unpack(frame, zdict):
