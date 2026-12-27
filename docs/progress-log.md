@@ -507,3 +507,7 @@
   error, the pipelines given back in portions. NOT proven there: the spare chunk's loop itself. With the limit held 8 MB under the room, the old rule made one chunk and gave it back once in 25 s, the new one made none. That
   the new rule cannot go in turns follows from its condition (made only with 64 MB over the limit, takes 32), but whether the stutters after 12 minutes are gone only the console can show, in a walk of more than 15 minutes.
   The console's build with it: testR 64beaef0 (`use2`); fixed registers checked.
+- 2026-12-27, 23:00 to 23:55: why the Kingdom ran at 24 to 28 fps in test 9: the graphics chip, 28 to 34 ms a frame, 20 to 26 of them the main pass (5 to 6 M pixels shaded at 4.0 to 4.6 ns each; Jerusalem 3 M at about 3 ns, 17 ms in all). Some 50 run-time
+  shader variants were compiled in the first 40 s there, but the cost of a pixel stayed high after the last one: not shown to be the cause. Which shaders cost it is not known yet: `ac1_frame_diag` (74ca9ffc) captures a frame in detail from
+  the schedule, any number a run. Console build testS ff576b89 (memory fix and this), fixed registers checked. Rehearsed in the emulator from the save in the Kingdom (`out/emu_kingdom.toml`, 420 s): the schedule starts by
+  itself, three captures written, pictures right, no crash. Settings for console test 10: `ac1/out/console_test1/ac1_run10.toml`; not on the console yet.
