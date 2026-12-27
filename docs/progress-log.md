@@ -477,3 +477,8 @@
   the early flag); Ryujinx takes one for the other. With `banjo_deko3d_early_z = false` the black is gone (about 17,000 flat points in the picture's part, 13 to 94 without). libdeko3d sends the flag at every bind of a pixel shader, so the console should not have
   it (read in its code; not yet seen on the console). **Emulator tests of pictures: `banjo_deko3d_early_z = false`**; the default stays on. The diagnostics used are not in the tree (`out/play/diag_black_ground.patch`), but for one line: `banjo_renut_diag_skip_shaders` now
   also leaves out the fast path's draws.
+- 2026-12-27, 14:34 to 14:44: Damascus in the emulator, 610 s, eight places: no crash, no new error, the pictures right. With that all three big cities have run there.
+- 2026-12-27, 14:47 to 14:59: how much the PGO training in Masyaf missed of the big cities (`out/play/profcity.sh`, the PC's profile against the training's counts): Jerusalem 0.73 % of all samples in functions
+  that never ran in it and 0.16 % in ones with fewer than 500 passes; Damascus 0.76 and 0.16 %; the largest single one 0.11 %. No new training for it.
+- 2026-12-27, 15:02 to 15:19: the console's build for test 8 (`use2` from 359ed44a, NRO 7572d8cd, 81,251,867 bytes; knows `go` and `turn`): fixed registers checked; the renderer's profile complete but for FastDrawLocked's
+  settings lambda, which runs once.
