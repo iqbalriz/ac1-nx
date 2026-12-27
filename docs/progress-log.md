@@ -511,3 +511,12 @@
   shader variants were compiled in the first 40 s there, but the cost of a pixel stayed high after the last one: not shown to be the cause. Which shaders cost it is not known yet: `ac1_frame_diag` (74ca9ffc) captures a frame in detail from
   the schedule, any number a run. Console build testS ff576b89 (memory fix and this), fixed registers checked. Rehearsed in the emulator from the save in the Kingdom (`out/emu_kingdom.toml`, 420 s): the schedule starts by
   itself, three captures written, pictures right, no crash. Settings for console test 10: `ac1/out/console_test1/ac1_run10.toml`; not on the console yet.
+- 2026-12-28, 00:01 to 00:24: **console test 10** (testS ff576b89, player's settings, 23 minutes: the Kingdom, then the cities; stock clocks, 576 lines).
+  - **The memory fix holds.** The heap's room was 442 MB after 7 minutes and 313 MB after 23 (test 9: 237 MB after 15). The unused pipelines went back a few at a time from the 448 MB mark on, 59,551 in all; the spare chunk made 10 times,
+    given back 0 times (163 and 152 in test 9). The room never came under 256 MB, so the spare chunk's new rule itself was not put to the test. The stutters after 12 minutes are gone: 5 to 30 a minute (one minute 67, one 49), as before the shortage.
+  - **The Kingdom is not slow in itself.** 29.2 to 30 fps there now, without the captures' own hitches (0.5 to 1.2 s each); GPU 20 to 26 ms. The same places compared by the far shadow map's origin: test 9's first 60 s
+    there 28 to 36 ms, 21 to 24 ms at the same places two minutes later, 20 to 25 ms in test 10. So it is a cost of the first visit. 53 shader variants were compiled in that minute (4 to 31 a minute since), and until its
+    own variant is there a draw runs the generic one: the likely cause, inferred from the timing and not seen directly. Remedy: ship those variants. The release's lists still come from an emulator run without a town (pkg1).
+  - Whole run, 2-minute windows: 29.2 to 29.9 fps. 408 frames over 45 ms besides the captures; in 288 of them the Loading thread had more than 25 ms of a core: streaming is what is left.
+  - Main pass, mean of the ten captured frames (24 ms): 8F44C6D4C2E3DC77 2.6 ms, 15D5B7DB055A0E57 2.5, 91A4DC843498F1C8 1.7, 4B9A31DDF44A85D7 1.7; depth resolves 1.3; the glow's shrinking 1.1.
+  - Next: new shader lists from the console's own list (`out/lists/run10_pipeline_list.bin`, 104 MB). Settings for plain play without the measuring: `ac1/out/console_test1/ac1_play30.toml`.
