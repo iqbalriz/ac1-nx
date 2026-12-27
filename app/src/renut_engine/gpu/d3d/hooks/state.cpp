@@ -620,6 +620,17 @@ uint64_t RecNow() {
 }
 bool RecSampled(u32 query) { return ((query >> 4) & 63) == 0; }
 
+// ac1-nx (2026-12-27): the glows' counts (sub_827D4520 / sub_827D45A8 below).
+REXCVAR_DEFINE_BOOL(ac1_real_glow_tests, true, "AC1/Enhancements",
+                    "The glows of lamps and the sun ask the GPU how much of a small square at the light is not hidden and are drawn "
+                    "that bright: they get the GPU's counts (needs renut_occlusion_real). false: always wholly visible (lamps shine "
+                    "through walls)")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+REXCVAR_DEFINE_BOOL(ac1_diag_nothing_hidden, false, "AC1/Enhancements",
+                    "Diagnostic of ac1_real_glow_tests: every object of the game counts as visible (lamps behind walls with them)")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
 // The object whose query this thread looked up last, and where the game keeps that query (its word, bit 0 a flag).
 thread_local u32 t_query_object = 0, t_query_slot = 0;
 u32 QueryObjectOf(u32 query) {  // 0: not a query of an object (the sun glare's)
@@ -639,6 +650,49 @@ void NoteRecordedIssue(u32 query) {  // the recording thread, a sample of the qu
 void NoteQueryObject(u32 object, u32 slot) {
   t_query_object = object;
   t_query_slot = slot;
+}
+
+// ac1-nx (2026-12-27): a glow (sub_827C1F18, the sun's: sub_827BB930 / sub_827BBC70) draws a small square twice a frame, each in a
+// query: against everything (the total) and against the scene's depth, then its light with no depth test at all, as bright as
+// last frame's second count over its first. Every answer was 1000, so each lamp behind a wall shone through it. A query
+// comes out of a pool, but the place the glow keeps it in ('place': two for each count, used in turn) is its own: the counts
+// are kept by that. sub_827D4520 takes a query out of the pool, puts its entry in the place and issues BEGIN; the END that
+// follows on this thread finds the place by NoteQueryObject.
+void NoteGlowBegin(u32 place) {
+  const auto *kept = GuestPtr<const be_u32>(place);
+  const u32 entry = kept ? u32(kept[0]) : 0;
+  const auto *word = entry ? GuestPtr<const be_u32>(entry) : nullptr;
+  if (!word || !RealOcclusionOn() || !REXCVAR_GET(ac1_real_glow_tests)) {
+    NoteQueryObject(0, 0);
+    return;
+  }
+  const u8 *q = GuestPtr<u8>(u32(word[0]) & ~1u);
+  const u32 device_va = q ? QueryBe(q) : 0;
+  if (!device_va || !IsRecordingCommandBuffer(device_va)) {
+    static std::atomic<uint32_t> logged{0};
+    if (logged.fetch_add(1) < 4)
+      RGPU_WARN("[ac1] a glow's query outside a recorded buffer (device {:08X}): it stays wholly visible", device_va);
+    NoteQueryObject(0, 0);
+    return;
+  }
+  NoteQueryObject(place, entry);
+  RecordQueryMark(device_va, place, true);
+}
+
+void CountGlowAnswer(u32 samples) {  // two answers a glow and frame; a line now and then
+  static std::atomic<uint32_t> none{0}, some{0};
+  (samples ? some : none).fetch_add(1, std::memory_order_relaxed);
+  static std::atomic<uint32_t> calls{0};
+  if ((calls.fetch_add(1, std::memory_order_relaxed) + 1) % 5000 == 0)
+    RGPU_INFO("[ac1] the glows' counts, the last 5000: {} with samples, {} with none", some.exchange(0), none.exchange(0));
+}
+
+// Before sub_827D45A8 asks for the count of the query in 'place'.
+void NoteGlowQuestion(u32 place) {
+  const auto *kept = GuestPtr<const be_u32>(place);
+  const u32 entry = kept ? u32(kept[0]) : 0;
+  const bool on = entry && RealOcclusionOn() && REXCVAR_GET(ac1_real_glow_tests);
+  NoteQueryObject(on ? place : 0, on ? entry : 0);
 }
 
 // renut_occlusion_diag's: what each report was for.
@@ -1032,10 +1086,15 @@ bool AnswerOcclusionQuery(u32 query, u32 size) {
   // every block, as before.
   const bool real = RealOcclusionOn();
   // ac1-nx (2026-12-23): the 16-byte form (sub_827D4650) is the main pass's test of an object's own query. The 4-byte form
-  // is the sun glare's (sub_827D45A8), whose queries are pooled: visible, as before.
+  // (sub_827D45A8) is the glows', whose queries are pooled. 2026-12-27: counted by the glow's place (NoteGlowQuestion); 0, no
+  // light, while there is no count yet, as the game takes a glow's first frame (nothing in the place).
+  const u32 object = real ? QueryObjectOf(query) : 0;
   u32 samples = !real ? kQueryFakeSamples
-                : size == 16 ? RecordedOcclusionSamples(QueryObjectOf(query), kQueryFakeSamples)
+                : size == 16 ? RecordedOcclusionSamples(object, kQueryFakeSamples)
+                : object     ? RecordedOcclusionSamples(object, g_rec_words.load(std::memory_order_relaxed) ? 0 : kQueryFakeSamples)
                              : kQueryFakeSamples;
+  if (object && size == 4)
+    CountGlowAnswer(samples);
   bool answered = false;
   for (u32 i = 0; i < blocks; ++i) {
     const u32 pointer = QueryBe(q + 28 + 4 * i);
@@ -1098,7 +1157,9 @@ bool AnswerOcclusionQueryNow(u32 query, u32 data, u32 size) {
   for (u32 i = 0; i < blocks; ++i)
     if (!QueryBe(q + 28 + 4 * i))
       return false;
-  const u32 samples = RecordedOcclusionSamples(QueryObjectOf(query), kQueryFakeSamples);
+  u32 samples = RecordedOcclusionSamples(QueryObjectOf(query), kQueryFakeSamples);
+  if (!samples && REXCVAR_GET(ac1_diag_nothing_hidden)) [[unlikely]]
+    samples = kQueryFakeSamples;
   out[1] = out[2] = 0;
   out[0] = out[3] = samples;
   std::memset(q + 24, 0, 4);
@@ -1115,6 +1176,8 @@ REXCVAR_DEFINE_INT32(ac1_query_direct, 1, "AC1/Enhancements",
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 REX_EXTERN(__imp__sub_82152188);
 REX_EXTERN(__imp__sub_82151F00);
+REX_EXTERN(__imp__sub_827D4520);
+REX_EXTERN(__imp__sub_827D45A8);
 namespace {
 void Ac1QueryGetData(PPCContext &ctx, u8 *base) {
   const u32 query = ctx.r3.u32, data = ctx.r4.u32, size = ctx.r5.u32;
@@ -1258,7 +1321,18 @@ bool LoadAluConstantPacket(u32 device_va, const be_u32 *packet, u32 notes_va) {
   return true;
 }
 }  // namespace renut::gpu::native
+// 2026-12-27: its one caller, sub_828288D8, does this once a tile of the predicated tiling, under that tile's predication:
+// c96 is the tile's corner, which the soft sprites (fog, dust, the lamps' glow: ps EC43BA98CBEC0AE2 and five more) add to the pixel
+// position to look the scene's depth up. The host draws all tiles in one go into one target from line 0, so the first tile's
+// values are the right ones everywhere. The last tile's (0, 384) stayed: the upper half was tested against the depth 384
+// lines further down (lamps shone through walls, Altair's outline stood in the fog above him).
+REXCVAR_DEFINE_BOOL(ac1_first_tile_constants, true, "AC1/Enhancements",
+                    "The pixel constants the game loads once a tile (c96-c99, the tile's corner in the picture) are the first "
+                    "tile's, as every tile is drawn into one target. false: the last tile's stay (lamps shine through walls)")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 BANJO_RENUT_HOOK_RAW(sub_8214F328) {
+  if (ctx.r8.u32 >= 4 && REXCVAR_GET(ac1_first_tile_constants))  // r8: 4 vectors a tile
+    return;
   ::renut::gpu::native::GpuLoadShaderConstantF4Pointer(ctx.r3.u32, 1, 96, 4, ctx.r7.u32, ctx.r8.u32);
 }
 BANJO_RENUT_HOOK_RAW(sub_827E1F08) {
@@ -1311,6 +1385,16 @@ BANJO_RENUT_HOOK_RAW(sub_82151F00) {  // ac1-nx: D3DQuery_Issue, the game's own 
   const u32 query = ctx.r3.u32, flags = ctx.r4.u32;
   __imp__sub_82151F00(ctx, base);
   ::renut::gpu::native::NoteOcclusionIssue(query, flags);
+}
+BANJO_RENUT_HOOK_RAW(sub_827D4520) {  // ac1-nx (2026-12-27): a glow's query begun (NoteGlowBegin)
+  const u32 place = ctx.r3.u32;
+  ::renut::gpu::native::NoteQueryObject(0, 0);
+  __imp__sub_827D4520(ctx, base);
+  ::renut::gpu::native::NoteGlowBegin(place);
+}
+BANJO_RENUT_HOOK_RAW(sub_827D45A8) {  // ac1-nx (2026-12-27): its count asked for
+  ::renut::gpu::native::NoteGlowQuestion(ctx.r3.u32);
+  __imp__sub_827D45A8(ctx, base);
 }
 
 // Render states, by their index in N&B's table (off_82E506F0).

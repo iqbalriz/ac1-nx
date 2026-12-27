@@ -482,3 +482,18 @@
   that never ran in it and 0.16 % in ones with fewer than 500 passes; Damascus 0.76 and 0.16 %; the largest single one 0.11 %. No new training for it.
 - 2026-12-27, 15:02 to 15:19: the console's build for test 8 (`use2` from 359ed44a, NRO 7572d8cd, 81,251,867 bytes; knows `go` and `turn`): fixed registers checked; the renderer's profile complete but for FastDrawLocked's
   settings lambda, which runs once.
+- 2026-12-27, 16:00 to 16:18: test 8 on the console by the user (NRO 7572d8cd, Jerusalem, stock clocks, handheld 576 lines). Full crowd without a cap: 33.4 to 44.0 fps in all twelve parts. The player's settings (30 cap, even
+  images, automatic crowd): 30.00 standing and turning in all six places, 29.56 to 29.86 in the seconds of a jump across the city, the walk by hand of six minutes 29.7 with 97 % of the images on screen for exactly two refreshes;
+  longest frame of the walk 87 ms. 76 frames took over 45 ms of work; in most of them the Loading thread had 30 to 60 ms of a core. No error in the log.
+- The user's two faults of the picture in that test:
+  1. "shadow-like above Altair" in the white loading scene: his own outline, 384 lines up. The game draws in two tiles and loads c96-c99 once a tile (sub_828288D8 through sub_8214F328); c96 = the tile's corner, which six
+     soft-sprite pixel shaders add to the pixel position to look the scene's depth up. Renut draws both tiles in one go and the last tile's (0, 384) stayed. Now the first tile's (`ac1_first_tile_constants`). Seen on the PC with it
+     off and on: the outline is gone, the whole of his shadow is there, and the mist on the towns' ground, which was missing, shows.
+  2. "a lamp that see through wall": not the same cause (first told to the user as one). A glow (sub_827C1F18; the sun's: sub_827BB930 / sub_827BBC70) draws a small square twice in occlusion queries, without and with the depth
+     test, and then its light with no depth test, as bright as the second count over the first. Every answer was 1000 (the "glare's queries stay at 1000" of 2026-12-23). Now real counts, kept by the glow's own place
+     for the query (`ac1_real_glow_tests`; hooks of sub_827D4520 and sub_827D45A8, whose 15 direct calls in the generated code were turned to the hooks by hand; code generation does it from now on). deko3d only: the PC
+     build has no sample counts and keeps the glows as they were.
+- 2026-12-27, 17:08 to 17:14: both in the emulator (`out/emu_glow.toml`, Jerusalem, 350 s): no crash, the ghost gone, lamps in plain view with their glow. NOT a proof of the lamps' fix: no false glow with `ac1_real_glow_tests`
+  off either, probably because a lamp that is wholly hidden is left out with its glow (renut_occlusion_real; the PC, without counts, draws all 18 at the well). An old run (black_f) shows them just after a jump of the camera.
+  `ac1_diag_nothing_hidden` makes every object visible for that test (`out/emu_glow2.toml`); it waits for memory (5.6 GB free of the 12 the emulator needs).
+- 2026-12-27, 18:00: the console's build with both (`use2`, NRO testP 9feac9cc, 81,255,963 bytes); fixed registers checked; not on the console yet.
