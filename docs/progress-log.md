@@ -547,3 +547,9 @@
   setting up what was loaded, spread over the game's code.
 - `ac1_terrain_fast` (`app/src/ac1_terrain.cpp`, `cpu/hot/ac1_hand_terrain.h`): 0x827EDD28 with eight points at a time, the answers of 0x82829FE8 kept. `tools/tests/ac1_terrain_native` (the console's compiler, qemu): 4,440 height fields and 15,330 questions, none different; with
   the scale one bit off it finds 21 of 240. Three calls in app/generated pointed at the hooks by hand (`hook_bypass_check.py`: 0 bypassed).
+- 2026-12-28, 13:42 to 15:00: the emulator check of `ac1_terrain_fast` (build 1cd4a59f; use2_testU_d8aecc12.nro is the same code for the console). **Test 12 is on hold: two stops with it on**, both in the physics (0x82AA6860 -> 0x82B6F028, a bad address), both during `go=` jumps:
+  Damascus to (-351.7, 488.5, 82.0) (a place of Arsuf, outside Damascus), and the Kingdom after (781.2, -566.4, 96.0). Repeated in Damascus with the code on: no stop. With it off: none in two runs. 102 of 103 jumps of older builds stayed within 12 m.
+  - Against the code as the cause: `ac1_terrain_check` (both codes on the game's own data, the game's result kept): 1,024 pieces and at least 262,144 corner questions, none different, only volatile registers differ and the callers do not read them; and in that run the
+    player was thrown up as well at (781.2, -566.4), 127 m. Not compared: what the game's code leaves below the stack pointer. Not settled; to be repeated with the code off at the bad places, and on at good ones (`../out/play/terrain_rep.sh OffBad OnGood OnBad`).
+  - In the emulator the directions take about 18 ns a point instead of about 91.
+  - Correction: the pauses of 0.86 s come at the end of loading screens into open country (Arsuf, the Kingdom), not at view points. Damascus itself builds no such ground.
