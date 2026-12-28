@@ -536,3 +536,8 @@
 - 2026-12-28, 03:32 to 03:39: the same rehearsal with `banjo_deko3d_early_z = true`, as on the console (emulator build 7bd85efd): no run-time compile at all with the new set. `ac1_tasks_first` changed 0, 1, 3, 0, 2 in the run: 10 threads up and
   back down, no crash, no standstill. The fourth core's bit does nothing there (three cores for a program in Ryujinx): first tried on the console.
 - Test 11, prepared: `../out/console_test1/ac1_run11.toml`, `ac1_tasks_first` 0, 1, 3, 3, 1, 0 in steps of 45 s, late frames recorded; the shader file is the card's own and the new set together (`../out/play/mergecache.py CARD NEW OUT`).
+- 2026-12-28, console test 11 (NRO 9eaf212f): **stopped after 122 s of play**, 3.2 s after `ac1_tasks_first = 3` had moved Loading to the fourth core (12:17:01.580 the move, 12:17:04.817 the stop). "Call to invalid function at 0x00000000" on a thread of the
+  game, inside the game's free (0x82141FC8 -> 0x82142150): the owner found for the block 6EEF0480 (page 6EEF of the page map, owners at +440) was 1, not a heap, so its vtable's slot 20 read as 0. None of the kept logs of runs 5 to 10 has a bad call. The move as the
+  cause is likely, not proven: the same fault in the memory could come from an older race that the move only made likelier. Taken out of the code; `ac1_tasks_first` keeps 0 and 1, off.
+  Before the stop: 0 = 29.77 fps (95 % within 37.4 ms, longest 68.5), 1 = 29.76 fps (38.1, longest 220.7), 45 s each on different ground: no gain seen. No program compiled at run time in the two minutes with the merged shader file.
+- Test 11b, prepared: `../out/console_test1/ac1_run11b.toml` = run 11's settings without any thread switch; NRO and shader file stay.
