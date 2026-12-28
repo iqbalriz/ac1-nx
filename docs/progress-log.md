@@ -553,3 +553,8 @@
     player was thrown up as well at (781.2, -566.4), 127 m. Not compared: what the game's code leaves below the stack pointer. Not settled; to be repeated with the code off at the bad places, and on at good ones (`../out/play/terrain_rep.sh OffBad OnGood OnBad`).
   - In the emulator the directions take about 18 ns a point instead of about 91.
   - Correction: the pauses of 0.86 s come at the end of loading screens into open country (Arsuf, the Kingdom), not at view points. Damascus itself builds no such ground.
+- 2026-12-28, 15:17 to 17:50: **the two stops are the jumps' doing, not the ground code's.** The Damascus jump repeated with `ac1_terrain_check` (it logs the first call of either function): the same stop (0x82AA6860 -> 0x82B6F028, a bad address) at the fifth jump, and no call of either
+  function in the whole run: Damascus does not use them. The player held where there is no ground breaks the game's physics. The Kingdom's stop is the same function after the same kind of jump, taken to be the same.
+  - Kingdom, 15 jumps a run: bad places with the code off: launched and dropped as well; good places with it on: stood still 15 of 15; bad places with it on: like off. No stop in the three. Pictures with the code on and off alike.
+  - `go=` only to places with ground: take them from a save or a log's "a second later he is at" line of the same world.
+- Test 12, prepared: `use2_testU_d8aecc12.nro` alone; settings (d7c6954b) and shader file stay. To be compared: the pauses at the end of loading screens into open country (858 to 867 ms, 268 to 298 ms in test 11b), the log line "the ground's directions".
