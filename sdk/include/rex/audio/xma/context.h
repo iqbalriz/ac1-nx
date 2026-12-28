@@ -292,7 +292,7 @@ uint32_t XmaEnabledWord(uint32_t word);
 // ac1-nx (2026-12-28, banjo_xma_frame_cache_trim_us): 'paced' leaves the evicting to TrimXmaFrameCacheStep, one call a frame
 // until it returns false; 80,000 nodes at once held the render thread for 2.2 s in console test 12.
 size_t LimitXmaFrameCache(uint32_t percent, bool paced = false);
-bool TrimXmaFrameCacheStep();
+bool TrimXmaFrameCacheStep(int times = 1);
 size_t XmaFrameCacheBytes();
 
 class XmaContext {

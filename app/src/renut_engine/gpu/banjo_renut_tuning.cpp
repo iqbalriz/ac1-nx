@@ -3195,6 +3195,10 @@ uint32_t CpuLowMarkMb() {  // sasrt-nx 1.0.1
   static const uint32_t mark = uint32_t(REXCVAR_GET(sasrt_memory_cpu_low_mb));
   return mark;
 }
+uint32_t CpuCriticalMarkMb() {  // ac1-nx (2026-12-28)
+  static const uint32_t mark = uint32_t(REXCVAR_GET(sasrt_memory_cpu_critical_mb));
+  return mark;
+}
 uint64_t RegionCpuReserveBytes() {  // sasrt-nx 1.0.1: 0 keeps plume's 32 MB
   return uint64_t(REXCVAR_GET(sasrt_region_cpu_reserve_mb)) << 20;
 }

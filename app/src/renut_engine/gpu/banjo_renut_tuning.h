@@ -547,6 +547,7 @@ extern std::atomic<uint32_t> g_heap_free_mb;
 extern std::atomic<uint32_t> g_cpu_free_mb;
 bool CpuGovernorOn();
 uint32_t CpuLowMarkMb();
+uint32_t CpuCriticalMarkMb();  // ac1-nx (2026-12-28)
 uint64_t RegionCpuReserveBytes();
 bool MemoryLow();
 bool MemoryCritical();

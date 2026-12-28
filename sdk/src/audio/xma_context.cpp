@@ -1170,15 +1170,16 @@ size_t LimitXmaFrameCache(uint32_t percent, bool paced) {
   return before - c.bytes;
 }
 
-// ac1-nx (2026-12-28): see context.h. One caller (the render thread's memory governor); the clock is read every 8 nodes.
-bool TrimXmaFrameCacheStep() {
+// ac1-nx (2026-12-28): see context.h. One caller (the render thread's memory governor); the clock is read every 2 nodes
+// (a free takes up to 0.3 ms there: newlib walks a sorted list of the free pieces).
+bool TrimXmaFrameCacheStep(int times) {
   if (!g_frame_cache_trimming.load(std::memory_order_relaxed)) return false;
   static uint64_t s_steps = 0, s_nodes = 0;
   static int64_t s_ns = 0, s_longest = 0;
   using Clock = std::chrono::steady_clock;
   const auto from = Clock::now();
   const auto spent = [&] { return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - from).count(); };
-  const int64_t most = int64_t(REXCVAR_GET(banjo_xma_frame_cache_trim_us)) * 1000;
+  const int64_t most = int64_t(REXCVAR_GET(banjo_xma_frame_cache_trim_us)) * 1000 * std::max(times, 1);
   FrameCache& c = Cache();
   bool more = true;
   size_t left = 0;
@@ -1186,7 +1187,7 @@ bool TrimXmaFrameCacheStep() {
     std::lock_guard<std::mutex> lock(c.mutex);
     const size_t keep = g_frame_cache_ceiling.load(std::memory_order_relaxed);
     do {
-      for (int k = 0; k < 8 && more; ++k) {
+      for (int k = 0; k < 2 && more; ++k) {
         more = keep && c.bytes > keep && EvictOne(c);
         s_nodes += more;
       }

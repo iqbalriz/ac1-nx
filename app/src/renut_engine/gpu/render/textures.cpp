@@ -299,6 +299,24 @@ REXCVAR_DEFINE_INT32(sasrt_texture_long_idle_frames, 0, "SASRT/Graphics",
                      "before. KNOWN TO HANG THE GPU on the Switch (SASRT, 1800): leave 0")
     .range(0, 1000000)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// ac1-nx (2026-12-28): TrimOldTexturesLocked. The world is streamed and every place left behind kept its host textures
+// (console test 13: 110 to 3,506 of them, 434 MB, in 17 minutes) until a 16 MB block could not be made.
+REXCVAR_DEFINE_INT32(ac1_texture_trim_free_mb, 448, "AC1/Graphics",
+                     "With less than this many MB free (the memory governor's figure: the heap and the GPU region; the "
+                     "Switch only) the host textures longest without a draw are released a few at a time and made again "
+                     "from guest memory when bound (the same pixels); 0: only when memory is short, as before")
+    .range(0, 4096);
+REXCVAR_DEFINE_INT32(ac1_texture_trim_keep_mb, 192, "AC1/Graphics",
+                     "ac1_texture_trim_free_mb: nothing is released while all host textures take less than this many MB")
+    .range(0, 4096);
+REXCVAR_DEFINE_INT32(ac1_texture_trim_idle_frames, 900, "AC1/Graphics",
+                     "ac1_texture_trim_free_mb: only textures no draw bound for this many frames")
+    .range(120, 1000000);
+REXCVAR_DEFINE_BOOL(ac1_texture_budget_region, true, "AC1/Graphics",
+                    "The reserve of banjo_renut_textures_reserve_mb counts the largest free range inside the GPU region "
+                    "as left. false: only the heap's room, which released textures never raise (test 13: 185 MB left for "
+                    "four minutes, and every texture out of sight for two seconds released and uploaded again)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // renut-ultimate (2026-11-16, port 145; tw2de_nx's of 2026-11-13, ON at the user's word: "port the speed ups as on by
 // default"): UploadDirtyRowsLocked.
 REXCVAR_DEFINE_BOOL(banjo_renut_dynamic_texture_rows, true, "Banjo/Renut",
@@ -2779,6 +2797,17 @@ void EvictColdTexturesLocked(uint64_t reserve, bool force = false) {
       budget = local ? memory.local_budget : memory.shared_budget;
       used = local ? memory.local_used : memory.shared_used;
       left = budget > used ? budget - used : 0;
+#if defined(__SWITCH__) && defined(PLUME_DEKO3D)
+      static const bool region_counts = REXCVAR_GET(ac1_texture_budget_region);  // ac1-nx (2026-12-28)
+      if (region_counts && budget) {
+        plume::Deko3DGpuRegionInfo region{};
+        plume::Deko3DGpuRegionFigures(region);
+        if (region.on) {
+          left += region.largestFree;
+          budget += region.largestFree;
+        }
+      }
+#endif
     } else if (!force) {
       return;
     }
@@ -2836,6 +2865,58 @@ void EvictColdTexturesLocked(uint64_t reserve, bool force = false) {
   }
 }
 
+// ac1-nx (2026-12-28): ac1_texture_trim_free_mb. Every kTrimCheckFrames frames at most kTrimMost of the oldest, through
+// the same release as above (test 13 on the console: 3,391 at once, then two seconds' worth at a time for four minutes).
+// Never one the GPU wrote or resolves into.
+constexpr uint64_t kTrimCheckFrames = 64;
+constexpr size_t kTrimMost = 48;
+void TrimOldTexturesLocked() {
+  const int32_t free_mark = REXCVAR_GET(ac1_texture_trim_free_mb);
+  const uint32_t free_mb = banjo::renut_gpu::g_heap_free_mb.load(std::memory_order_relaxed);
+  if (free_mark <= 0 || free_mb >= uint32_t(free_mark))  // (UINT32_MAX but on the Switch)
+    return;
+  const uint64_t keep = uint64_t(REXCVAR_GET(ac1_texture_trim_keep_mb)) << 20;
+  const uint64_t idle = uint64_t(REXCVAR_GET(ac1_texture_trim_idle_frames));
+  struct Old {
+    uint64_t frame;
+    u32 va;
+    uint64_t bytes;
+  };
+  static std::vector<Old> old;
+  old.clear();
+  uint64_t bytes = 0;
+  size_t count = 0;
+  for (const auto &[va, t] : g_textures) {
+    if (!t || !t->texture)
+      continue;
+    const uint64_t size = HostTextureBytes(*t);
+    bytes += size;
+    ++count;
+    if (!t->gpu_written && !t->render_target && g_frame - t->used_frame >= idle)
+      old.push_back({t->used_frame, va, size});
+  }
+  if (bytes <= keep || old.empty())
+    return;
+  const size_t most = std::min(old.size(), kTrimMost);
+  std::partial_sort(old.begin(), old.begin() + std::ptrdiff_t(most), old.end(),
+                    [](const Old &a, const Old &b) { return a.frame != b.frame ? a.frame < b.frame : a.va < b.va; });
+  uint64_t gone = 0;
+  size_t released = 0;
+  for (; released < most && bytes - gone > keep; ++released) {
+    gone += old[released].bytes;
+    ReleaseHostTextureLocked(old[released].va);
+  }
+  static uint64_t s_released = 0, s_bytes = 0, s_logged_frame = 0;
+  s_released += released;
+  s_bytes += gone;
+  if (!s_logged_frame || g_frame - s_logged_frame >= 900) {
+    s_logged_frame = g_frame;
+    RGPU_INFO("[ac1] old textures: {} released so far ({} MB), {} kept ({} MB, {} of them old); {} MB free "
+              "(ac1_texture_trim_free_mb)",
+              s_released, s_bytes >> 20, count - released, (bytes - gone) >> 20, old.size() - released, free_mb);
+  }
+}
+
 } // namespace
 
 uint64_t g_texture_frame = 1;  // banjo-nx (2026-10-19): g_frame, read inline by TextureFrameLocked
@@ -2863,6 +2944,8 @@ void AdvanceTextureFrameLocked() {
       EvictColdTexturesLocked(reserve);
     }
   }
+  if (g_frame % kTrimCheckFrames == 7)  // ac1-nx: not in the frames of the checks above
+    TrimOldTexturesLocked();
 }
 
 // Port 506 (dmc_upload_ring_reclaim): an upload chunk could not be made: cold, parked and pooled textures released

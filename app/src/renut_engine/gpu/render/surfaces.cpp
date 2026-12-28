@@ -977,7 +977,8 @@ void LatchResolutionScaleLocked() {
                 "for 4 frames released, dynamic resolution a step down, the governor's critical actions now "
                 "(sasrt_memory_emergency)");
   }
-  rex::audio::TrimXmaFrameCacheStep();  // ac1-nx (2026-12-28): the cut the governor asked for, a little every frame
+  // ac1-nx (2026-12-28): the cut the governor asked for, a little every frame; more of it while memory is critical
+  rex::audio::TrimXmaFrameCacheStep(banjo::renut_gpu::MemoryCritical() ? 3 : 1);
   // sasrt-nx (2026-11-09, sasrt_memory_governor; port 58): every 10 frames (its figures are O(1)), and at once in an
   // emergency
   if (emergency || g_sasrt_frames % 10 == 1) {
@@ -1051,9 +1052,17 @@ void LatchResolutionScaleLocked() {
       static uint32_t xma_percent = 100;
       const bool plenty = mb >= 2 * banjo::renut_gpu::MemoryLowMarkMb() &&
                           (!cpu_watch || cpu_mb >= 2 * banjo::renut_gpu::CpuLowMarkMb());
-      const uint32_t want = critical ? 25u : low ? std::min(xma_percent, 50u) : plenty ? 100u : xma_percent;
+      // ac1-nx (2026-12-28): by the CPU side's marks alone where they are watched. The nodes are small pieces of
+      // newlib's heap: given back they serve the CPU side's allocations, never a GPU block (test 13: a GPU block not
+      // made, 192 MB of nodes freed in one frame of 3.6 s, and not a MB more room for it).
+      const bool xma_critical = cpu_watch ? cpu_mb < banjo::renut_gpu::CpuCriticalMarkMb() : critical;
+      const bool xma_low = cpu_watch ? cpu_mb < banjo::renut_gpu::CpuLowMarkMb() : low;
+      const uint32_t want = xma_critical ? std::min(xma_percent, 25u)
+                            : xma_low    ? std::min(xma_percent, 50u)
+                            : plenty     ? 100u
+                                         : xma_percent;
       if (want != xma_percent) {
-        const uint64_t freed = rex::audio::LimitXmaFrameCache(want, !critical);  // ac1-nx: in steps (below), but for critical
+        const uint64_t freed = rex::audio::LimitXmaFrameCache(want, true);  // ac1-nx: in steps (TrimXmaFrameCacheStep)
         static uint32_t xma_logged = 0;
         if (xma_logged++ < 32)
           RGPU_INFO("[renut] {} MB free, the CPU side {} MB: the XMA frame cache held at {} % of "
