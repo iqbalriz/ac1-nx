@@ -207,12 +207,26 @@ namespace plume {
         g_regionCpuReserve.store(std::max<uint64_t>(bytes, kRegionNewlibSlack), std::memory_order_relaxed);
     }
 
+    // ac1-nx (2026-12-29): what a block must leave of the heap. The reserve turns the blocks away whose makers can do
+    // without (textures, upload chunks: the memory emergency answers). A command list's memory has no such way: refused,
+    // deko3d writes its next words through a null pointer (the emulator's test Short3: the reserve reached, 514 upload
+    // chunks refused, then a command block, the game gone). Those blocks (1 MB or so each) may take the reserve down to
+    // kRegionNewlibSlack, and an upload chunk's last tries (Deko3DSetBlockLastResort) half of it.
+    static thread_local bool t_blockLastResort = false;
+    void Deko3DSetBlockLastResort(bool on) { t_blockLastResort = on; }
+    static uint64_t blockReserve(const char *what) {
+        const uint64_t reserve = g_regionCpuReserve.load(std::memory_order_relaxed);
+        if (!strncmp(what, "command memory", 14) || !strcmp(what, "transient data"))
+            return kRegionNewlibSlack;
+        return t_blockLastResort ? std::max<uint64_t>(reserve / 2, kRegionNewlibSlack) : reserve;
+    }
+
     // newlib's end moved to 'end' under malloc's lock; lowering keeps the CPU side's reserve (kRegionNewlibSlack before
     // sasrt-nx 1.0.1) above its break.
-    static bool regionMoveHeapEnd(uintptr_t end, bool lowering) {
+    static bool regionMoveHeapEnd(uintptr_t end, bool lowering, uint64_t reserve = 0) {
         __malloc_lock(_REENT);
         const uintptr_t brk = reinterpret_cast<uintptr_t>(sbrk(0));
-        const bool ok = !lowering || end >= brk + g_regionCpuReserve.load(std::memory_order_relaxed);
+        const bool ok = !lowering || end >= brk + (reserve ? reserve : g_regionCpuReserve.load(std::memory_order_relaxed));
         if (ok)
             fake_heap_end = reinterpret_cast<char *>(end);
         else
@@ -1871,6 +1885,7 @@ namespace plume {
             uint32_t growths = 0;
             bool grew = false;
             uint64_t regionSize = 0;
+            const uint64_t reserve = blockReserve(what);  // ac1-nx (2026-12-29)
             {
                 std::lock_guard<std::mutex> lock(g_regionMutex);
                 if (!g_region.high) {
@@ -1883,7 +1898,7 @@ namespace plume {
                 }
                 if (g_region.high) {
                     const uint32_t before = g_region.growths;
-                    at = g_region.alloc(span, kRegionStep, [](uintptr_t low) { return regionMoveHeapEnd(low, true); });
+                    at = g_region.alloc(span, kRegionStep, [reserve](uintptr_t low) { return regionMoveHeapEnd(low, true, reserve); });
                     grew = g_region.growths != before;
                     growths = g_region.growths;
                     regionSize = g_region.high - g_region.low;
@@ -1921,7 +1936,7 @@ namespace plume {
                 const uintptr_t brk = reinterpret_cast<uintptr_t>(sbrk(0));
                 const uintptr_t end = reinterpret_cast<uintptr_t>(fake_heap_end);
                 const uint64_t room = end > brk ? uint64_t(end - brk) : 0;
-                if (room < uint64_t(m.size) + g_regionCpuReserve.load(std::memory_order_relaxed)) {
+                if (room < uint64_t(m.size) + reserve) {
                     g_regionReserveRefused.fetch_add(1, std::memory_order_relaxed);
                     total.fetch_sub(m.size);
                     g_memoryEmergency.store(true, std::memory_order_relaxed);
@@ -1929,7 +1944,7 @@ namespace plume {
                     if (reserveLogged.fetch_add(1, std::memory_order_relaxed) < 16)
                         logf("GPU region: a %s of %u KiB not made from the heap: %" PRIu64 " MB left there, under the CPU "
                              "side's reserve of %" PRIu64 " MB (sasrt_region_cpu_reserve_mb)", what, size >> 10,
-                             room >> 20, g_regionCpuReserve.load(std::memory_order_relaxed) >> 20);
+                             room >> 20, reserve >> 20);
                     return nullptr;
                 }
             }

@@ -1357,6 +1357,9 @@ namespace plume {
     // textures and stepping the resolution down) where the CPU side's failure is a crash. 32 MB (the old
     // kRegionNewlibSlack) until set.
     void Deko3DSetRegionCpuReserve(uint64_t bytes);
+    // ac1-nx (2026-12-29): while on, this thread's blocks may take half of that reserve (an upload chunk's last, small
+    // tries: without one a frame's draws go without their data, and every one of them asks again).
+    void Deko3DSetBlockLastResort(bool on);
     // sasrt-nx (2026-11-09; port 58, for a title's memory governor): the heap's free bytes as the memory-block log lines
     // count them (the free chunks inside what malloc has taken and what sbrk can still give; mallinfo walks every free
     // piece under malloc's lock: 7-21 ms in SASRT's docked race, a cold-path figure).

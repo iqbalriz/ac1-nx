@@ -11,6 +11,9 @@
 #include "renut_engine/gpu/banjo_renut_tuning.h"  // banjo-nx: banjo_renut_memory_policy
 #include "renut_engine/gpu/backend/video.h"
 #include "renut_engine/gpu/log.h"
+#if defined(PLUME_DEKO3D)
+#include <plume_deko3d.h>  // ac1-nx: Deko3DSetBlockLastResort
+#endif
 
 #if defined(__SWITCH__)
 #include <unistd.h>  // banjo-nx (2026-10-28): sbrk (HeapRoomShort)
@@ -86,6 +89,23 @@ bool UploadRing::AddChunk(uint64_t min_size) {
           buffer = std::move(next);
         }
       }
+#if defined(PLUME_DEKO3D)
+      // ac1-nx (2026-12-29): what the reclaim released comes back only with the frames in flight, so all of these can be
+      // refused at the CPU side's reserve: then a chunk of up to 4 MB (or the request) from half of that reserve.
+      plume::Deko3DSetBlockLastResort(true);
+      for (size_t i = 0; i < count && !buffer; ++i) {
+        if (smaller[i] > std::max<uint64_t>(4ull << 20, min_size))
+          continue;
+        if (auto next = try_sized(smaller[i])) {
+          size = smaller[i];
+          buffer = std::move(next);
+          static uint32_t last_resort = 0;
+          if (last_resort++ < 16)
+            RGPU_INFO("Upload ring '{}': a chunk of {} KB from half of the CPU side's reserve", name_, size >> 10);
+        }
+      }
+      plume::Deko3DSetBlockLastResort(false);
+#endif
     }
   }
   if (inject && buffer) {
