@@ -559,3 +559,4 @@
   - `go=` only to places with ground: take them from a save or a log's "a second later he is at" line of the same world.
 - Test 12, prepared: `use2_testU_d8aecc12.nro` alone; settings (d7c6954b) and shader file stay. To be compared: the pauses at the end of loading screens into open country (858 to 867 ms, 268 to 298 ms in test 11b), the log line "the ground's directions".
 - 2026-12-28, 18:12: test 12's NRO (d8aecc12) on the card, checksum the same; nothing else changed there.
+- 2026-12-28, 18:16: the user was trapped in Arsuf; at their word the save on the card was replaced by the one of 12:15 (Damascus 44.8, 6.0, `before_run11b`, 78 bytes different, all but a few the place). The Arsuf save: `before_saveswap`. Test routes: not into Arsuf.
