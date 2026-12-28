@@ -289,7 +289,10 @@ uint32_t XmaEnabledWord(uint32_t word);
 // pressure. LimitXmaFrameCache caps it at 'percent' of banjo_xma_frame_cache_mb (100: the cvar alone) and evicts its
 // least answered nodes down to that at once; it returns the bytes freed. The memory governor (renut's
 // sasrt_memory_governor) calls it at its marks.
-size_t LimitXmaFrameCache(uint32_t percent);
+// ac1-nx (2026-12-28, banjo_xma_frame_cache_trim_us): 'paced' leaves the evicting to TrimXmaFrameCacheStep, one call a frame
+// until it returns false; 80,000 nodes at once held the render thread for 2.2 s in console test 12.
+size_t LimitXmaFrameCache(uint32_t percent, bool paced = false);
+bool TrimXmaFrameCacheStep();
 size_t XmaFrameCacheBytes();
 
 class XmaContext {

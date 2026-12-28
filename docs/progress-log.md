@@ -560,3 +560,7 @@
 - Test 12, prepared: `use2_testU_d8aecc12.nro` alone; settings (d7c6954b) and shader file stay. To be compared: the pauses at the end of loading screens into open country (858 to 867 ms, 268 to 298 ms in test 11b), the log line "the ground's directions".
 - 2026-12-28, 18:12: test 12's NRO (d8aecc12) on the card, checksum the same; nothing else changed there.
 - 2026-12-28, 18:16: the user was trapped in Arsuf; at their word the save on the card was replaced by the one of 12:15 (Damascus 44.8, 6.0, `before_run11b`, 78 bytes different, all but a few the place). The Arsuf save: `before_saveswap`. Test routes: not into Arsuf.
+- 2026-12-28, console test 12 (NRO d8aecc12, `ac1_terrain_fast`): 17 minutes, Damascus, the Kingdom and Acre; no crash, no bad call. Mean of the 10 s windows 29.70 fps (test 11b: 29.63); 129 frames over 45 ms in 17.2 minutes (272 in 21.8; other routes).
+  - The ground: the long pauses 322 and 299 ms, with 117 and 113 ms after them (test 11b: 878 to 894 and 279 to 298). 36 ns a point on average on the console.
+  - New: one pause of 2,168 ms at 18:30:40, after 16 minutes: free memory under the low mark (242 MB of 256), and the governor cut the XMA frame cache from 256 to 128 MB at once, about 80,000 nodes, 372 of 384 samples of the render thread in `_free_r`. The base's code; not seen in tests 10 and 11b.
+    Now in steps of 2 ms a frame (`banjo_xma_frame_cache_trim_us`, `TrimXmaFrameCacheStep`); at once only when memory is critical (128 MB). The base and the released ports have the same one-go cut.

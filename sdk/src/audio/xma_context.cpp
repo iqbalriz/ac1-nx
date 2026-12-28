@@ -169,6 +169,10 @@ REXCVAR_DEFINE_BOOL(banjo_xma_frame_cache_hash_only, false, "Banjo/Audio",
                     "XMA frame cache: match nodes on the 64-bit key, format and sizes without comparing the packets' "
                     "bytes (near-exact #12; a key collision would answer another frame's samples)");
 
+REXCVAR_DEFINE_INT32(banjo_xma_frame_cache_trim_us, 2000, "Banjo/Audio",
+                     "ac1-nx: the XMA frame cache cut back by the memory governor in steps of so many microseconds a frame, not all at "
+                     "once (0: at once; always at once while memory is critical)")
+    .range(0, 100000);
 REXCVAR_DEFINE_INT32(banjo_xma_frame_cache_mb, 24, "Banjo/Audio",
                      "XMA frame cache: memory for the decoded frames (about 2 KB each); full, the frames least "
                      "answered make room (a clock). A game with many short repeated sounds may want more (Blur's "
@@ -1061,6 +1065,7 @@ bool EvictOne(FrameCache& c) {
 
 // blur-nx 1.0.2 (issue #9): the memory governor's cap below the cvar's (0: none); see SetXmaFrameCacheCeiling.
 std::atomic<size_t> g_frame_cache_ceiling{0};
+std::atomic<bool> g_frame_cache_trimming{false};  // ac1-nx: TrimXmaFrameCacheStep has more to do
 
 // Port 421: a refused allocation's line, at most 8 of them.
 void NodeRefused(const FrameCache& c, size_t need, const char* what) {
@@ -1090,7 +1095,10 @@ void AddNode(FrameCache& c, uint64_t key, uint64_t format, const uint8_t* prev, 
   if (const size_t ceiling = g_frame_cache_ceiling.load(std::memory_order_relaxed); ceiling && ceiling < limit)
     limit = ceiling;
   if (cost > limit) return;
-  while (c.bytes + cost > limit && EvictOne(c)) {
+  // ac1-nx (2026-12-28): over the governor's cap by more than this node, the cache is being cut back in steps
+  // (TrimXmaFrameCacheStep): the sound's thread takes its own few, not the whole rest.
+  for (int most = g_frame_cache_trimming.load(std::memory_order_relaxed) ? 4 : INT32_MAX;
+       most > 0 && c.bytes + cost > limit && EvictOne(c); --most) {
   }
   std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[need]);  // port 421
   if (!bytes) [[unlikely]] {
@@ -1141,17 +1149,60 @@ void AddNode(FrameCache& c, uint64_t key, uint64_t format, const uint8_t* prev, 
 }  // namespace
 
 // blur-nx 1.0.2 (2026-11-26, GitHub issue #9): see context.h.
-size_t LimitXmaFrameCache(uint32_t percent) {
+size_t LimitXmaFrameCache(uint32_t percent, bool paced) {
   const size_t full = size_t(REXCVAR_GET(banjo_xma_frame_cache_mb)) << 20;
   const size_t keep = percent >= 100 ? 0 : full / 100 * std::max<uint32_t>(percent, 1);
   g_frame_cache_ceiling.store(keep, std::memory_order_relaxed);
-  if (!keep) return 0;
+  if (!keep) {
+    g_frame_cache_trimming.store(false, std::memory_order_relaxed);
+    return 0;
+  }
   FrameCache& c = Cache();
   std::lock_guard<std::mutex> lock(c.mutex);
   const size_t before = c.bytes;
+  if (paced && REXCVAR_GET(banjo_xma_frame_cache_trim_us) > 0) {
+    g_frame_cache_trimming.store(before > keep, std::memory_order_relaxed);
+    return 0;
+  }
+  g_frame_cache_trimming.store(false, std::memory_order_relaxed);
   while (c.bytes > keep && EvictOne(c)) {
   }
   return before - c.bytes;
+}
+
+// ac1-nx (2026-12-28): see context.h. One caller (the render thread's memory governor); the clock is read every 8 nodes.
+bool TrimXmaFrameCacheStep() {
+  if (!g_frame_cache_trimming.load(std::memory_order_relaxed)) return false;
+  static uint64_t s_steps = 0, s_nodes = 0;
+  static int64_t s_ns = 0, s_longest = 0;
+  using Clock = std::chrono::steady_clock;
+  const auto from = Clock::now();
+  const auto spent = [&] { return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - from).count(); };
+  const int64_t most = int64_t(REXCVAR_GET(banjo_xma_frame_cache_trim_us)) * 1000;
+  FrameCache& c = Cache();
+  bool more = true;
+  size_t left = 0;
+  {
+    std::lock_guard<std::mutex> lock(c.mutex);
+    const size_t keep = g_frame_cache_ceiling.load(std::memory_order_relaxed);
+    do {
+      for (int k = 0; k < 8 && more; ++k) {
+        more = keep && c.bytes > keep && EvictOne(c);
+        s_nodes += more;
+      }
+    } while (more && spent() < most);
+    left = c.bytes;
+  }
+  const int64_t ns = spent();
+  ++s_steps, s_ns += ns, s_longest = std::max(s_longest, ns);
+  if (!more) {
+    g_frame_cache_trimming.store(false, std::memory_order_relaxed);
+    REXAPU_INFO("XMA frame cache: cut back to {:.1f} MB in {} steps, {} nodes, {:.1f} ms in all, the longest step {:.2f} ms "
+                "(banjo_xma_frame_cache_trim_us)",
+                double(left) / 1048576.0, s_steps, s_nodes, double(s_ns) / 1e6, double(s_longest) / 1e6);
+    s_steps = s_nodes = 0, s_ns = s_longest = 0;
+  }
+  return more;
 }
 
 size_t XmaFrameCacheBytes() {
