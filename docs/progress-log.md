@@ -567,3 +567,4 @@
 - 2026-12-28, 18:45 to 20:45: builds of 513a0d62: emulator 92231911, console `use2_testV_9febaefb.nro` (test 13). The cut forced in the emulator (Damascus, low mark 1,000 MB, cache of 96 MB): 16,244 nodes in 12 steps, 24.6 ms in all, the longest step 3.41 ms; with
   `banjo_xma_frame_cache_trim_us = 0` 27 MB in one go as before. Both runs to their end. The emulator frees a node in about 1.5 us, the console took about 27: there the cut is expected to last some 1,000 frames, and only a console run can show the pause gone.
 - Test 13, prepared: that NRO alone; settings, save and shader file stay. To look for: "cut back to" in the log, frames over 100 ms, 20 minutes or more of play.
+- 2026-12-28, 22:25: test 13's NRO (9febaefb) on the card, checksum the same; nothing else changed there. Copies of the settings, save (Acre -140.2, 298.7) and header: `before_run13`.
