@@ -564,3 +564,6 @@
   - The ground: the long pauses 322 and 299 ms, with 117 and 113 ms after them (test 11b: 878 to 894 and 279 to 298). 36 ns a point on average on the console.
   - New: one pause of 2,168 ms at 18:30:40, after 16 minutes: free memory under the low mark (242 MB of 256), and the governor cut the XMA frame cache from 256 to 128 MB at once, about 80,000 nodes, 372 of 384 samples of the render thread in `_free_r`. The base's code; not seen in tests 10 and 11b.
     Now in steps of 2 ms a frame (`banjo_xma_frame_cache_trim_us`, `TrimXmaFrameCacheStep`); at once only when memory is critical (128 MB). The base and the released ports have the same one-go cut.
+- 2026-12-28, 18:45 to 20:45: builds of 513a0d62: emulator 92231911, console `use2_testV_9febaefb.nro` (test 13). The cut forced in the emulator (Damascus, low mark 1,000 MB, cache of 96 MB): 16,244 nodes in 12 steps, 24.6 ms in all, the longest step 3.41 ms; with
+  `banjo_xma_frame_cache_trim_us = 0` 27 MB in one go as before. Both runs to their end. The emulator frees a node in about 1.5 us, the console took about 27: there the cut is expected to last some 1,000 frames, and only a console run can show the pause gone.
+- Test 13, prepared: that NRO alone; settings, save and shader file stay. To look for: "cut back to" in the log, frames over 100 ms, 20 minutes or more of play.
