@@ -558,3 +558,4 @@
   - Kingdom, 15 jumps a run: bad places with the code off: launched and dropped as well; good places with it on: stood still 15 of 15; bad places with it on: like off. No stop in the three. Pictures with the code on and off alike.
   - `go=` only to places with ground: take them from a save or a log's "a second later he is at" line of the same world.
 - Test 12, prepared: `use2_testU_d8aecc12.nro` alone; settings (d7c6954b) and shader file stay. To be compared: the pauses at the end of loading screens into open country (858 to 867 ms, 268 to 298 ms in test 11b), the log line "the ground's directions".
+- 2026-12-28, 18:12: test 12's NRO (d8aecc12) on the card, checksum the same; nothing else changed there.
