@@ -541,3 +541,9 @@
   cause is likely, not proven: the same fault in the memory could come from an older race that the move only made likelier. Taken out of the code; `ac1_tasks_first` keeps 0 and 1, off.
   Before the stop: 0 = 29.77 fps (95 % within 37.4 ms, longest 68.5), 1 = 29.76 fps (38.1, longest 220.7), 45 s each on different ground: no gain seen. No program compiled at run time in the two minutes with the merged shader file.
 - Test 11b, prepared: `../out/console_test1/ac1_run11b.toml` = run 11's settings without any thread switch; NRO and shader file stay.
+- 2026-12-28, console test 11b (NRO 9eaf212f, no thread switch, merged shader file): 21 minutes, no crash, no bad call. 272 frames over 45 ms (test 10: 418 in 23 minutes, its captures counted), 34 over 70. 45 shader variants still compiled at run time (test 10: 64), 30 of them not
+  in the set at all: pipelines first seen in this run; the console's list of it is `../out/lists/run11b_pipeline_list.bin` (115.7 MB) for the next set.
+  The three longest pauses, 858 to 867 ms, and 268 to 298 ms after each: the ground built anew after a jump of the view, one task (0x827CEF30): 54 % in 0x827EDD28 (directions from heights), 18 % in pow for 0x82829FE8. The four of 194 to 226 ms: 0x82175E40 / 0x8213D040,
+  setting up what was loaded, spread over the game's code.
+- `ac1_terrain_fast` (`app/src/ac1_terrain.cpp`, `cpu/hot/ac1_hand_terrain.h`): 0x827EDD28 with eight points at a time, the answers of 0x82829FE8 kept. `tools/tests/ac1_terrain_native` (the console's compiler, qemu): 4,440 height fields and 15,330 questions, none different; with
+  the scale one bit off it finds 21 of 240. Three calls in app/generated pointed at the hooks by hand (`hook_bypass_check.py`: 0 bypassed).
