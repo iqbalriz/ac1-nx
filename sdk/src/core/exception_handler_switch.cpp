@@ -86,6 +86,7 @@
 #include "resume_ctx.h"
 #include "rex_decode.h"
 #include "commit_first_touch_rule.h"  // port 960
+#include "fault_retry_rule.h"         // ac1-nx (2026-12-29)
 
 /* Provided by seh_switch.cpp. Returns true if it redirected execution. */
 extern "C" bool RexSwitchSehHandleFault(ThreadExceptionDump* ctx);
@@ -615,6 +616,9 @@ extern "C" __attribute__((weak)) const char* RexSwitchStderrRecent(size_t* len);
 extern "C" const char* RexAppBuildStamp(void);  // port 193: switch_crash_hooks.c (weak), app/src/build_stamp.cpp
 extern "C" int RexCrashCurrentGuestBacktrace(uint32_t* out_addrs, int max_frames);
 
+// ac1-nx (2026-12-29): set by the handler in front of the report of a fault that stays (fault_retry_rule.h).
+static bool g_fault_stays = false;
+
 extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump* ctx,
                                   uint64_t stack, uint64_t pc) {
   // A second fault while the first is being written (on this thread or another)
@@ -660,6 +664,13 @@ extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump*
     const uint64_t gm = reinterpret_cast<uint64_t>(RexGmBase());
     if (gm && ctx->far.x >= gm && ctx->far.x < gm + RexGmSize()) {
       Append(b, "far inside the guest memory: 0x%08" PRIx64 "\n", ctx->far.x - gm);
+      if (g_fault_stays) {  // ac1-nx: only here, where the handler has just asked the same (nobody holds the lock for good)
+        size_t len = 0x1000;
+        RexGmAccess access = REX_GM_NONE;
+        const bool known = RexGmQueryProtect(reinterpret_cast<uint8_t*>(ctx->far.x), &len, &access);
+        Append(b, "its page by our own book: %s, access %d (none %d, read %d, write %d), committed %d\n", known ? "known" : "unknown",
+               int(access), int(REX_GM_NONE), int(REX_GM_READ), int(REX_GM_WRITE), int(RexGmIsCommitted(ctx->far.x)));
+      }
     }
     for (int i = 0; i < 29; ++i) {
       Append(b, "x%-2d 0x%016" PRIx64 "%s", i, ctx->cpu_gprs[i].x, (i % 3 == 2) ? "\n" : "  ");
@@ -808,7 +819,7 @@ bool EmulateViaShadow(ThreadExceptionDump* ctx) {
   if (!RexDecodeAccess(ctx, insn, &acc)) {
     return false;
   }
-  const size_t total = static_cast<size_t>(acc.bytes) * (acc.rt2 != 0xFF ? 2 : 1);
+  const size_t total = RexAccessBytes(&acc);
   void* ini = RexGmShadowFor(acc.address);
   void* end = RexGmShadowFor(acc.address + total - 1);
   if (!ini || !end || static_cast<uint8_t*>(end) != static_cast<uint8_t*>(ini) + total - 1) {
@@ -906,6 +917,20 @@ bool SkipSpeculativeLoad(ThreadExceptionDump* ctx) {
   return false;
 }
 
+// ac1-nx (2026-12-29): reads of a watched page that were not a plain load, for the profile: the list forms (emulated), and those
+// taken as a write, which ends the watch.
+struct OddReads {
+  std::atomic<uint32_t> count{0};
+  std::atomic<uint64_t> pc{0}, guest{0};
+  void Note(uint64_t at, uint64_t far) {
+    count.fetch_add(1, std::memory_order_relaxed);
+    pc.store(at - reinterpret_cast<uint64_t>(&_start), std::memory_order_relaxed);
+    guest.store(far - reinterpret_cast<uint64_t>(RexGmBase()), std::memory_order_relaxed);
+  }
+};
+OddReads g_list_reads, g_reads_as_writes;
+constinit rex::switch_fault::RetryGuard g_retry_guard;
+
 [[noreturn]] void HandleSwitchException(ThreadExceptionDump* ctx) {
   const uint64_t pc = ctx->pc.x;
   const uint64_t far = ctx->far.x;
@@ -913,7 +938,10 @@ bool SkipSpeculativeLoad(ThreadExceptionDump* ctx) {
   const uint32_t ec = esr >> kEsrEcShift;
   const bool data_abort = (ec & kEcDataAbortMask) == kEcDataAbort;
   const bool is_write = data_abort && ((esr >> 6) & 1);
-  const bool in_window = data_abort && InGuestWindow(far);
+  // An alignment fault is no page's: the steps below would try it again for ever. SEH, or the report.
+  const bool misaligned = data_abort && rex::switch_fault::IsAlignmentFault(esr);
+  const bool in_window = data_abort && !misaligned && InGuestWindow(far);
+  bool read_as_write = false;
 
   /*
    * The hot path, from five locks down to two
@@ -952,6 +980,7 @@ bool SkipSpeculativeLoad(ThreadExceptionDump* ctx) {
      */
     if (!is_write && has_permission && access == REX_GM_READ && EmulateViaShadow(ctx)) {
       RexSwitchPerfCount(1);
+      if ((*reinterpret_cast<const uint32_t*>(pc) & 0xBE000000u) == 0x0C000000u) g_list_reads.Note(pc, far);
       if (g_rex_read_census) {  // kanelynch-nx (2026-12-05): switch_read_fault_census
         const uint64_t before = g_rex_hot_read_unwatches;
         ++g_rex_read_census_total;
@@ -964,6 +993,13 @@ bool SkipSpeculativeLoad(ThreadExceptionDump* ctx) {
       }
       RexResumeFromException(ctx);
     }
+
+    /*
+     * ac1-nx (2026-12-29): a read of a watched page that cannot be emulated: an exclusive load (a reference count, a lock).
+     * Its own store comes next and would end the watch, so the load is reported as that write. Reported as a read, the SDK's
+     * handler saw a readable page, said "try again", and the thread stayed in this one load for ever.
+     */
+    read_as_write = !is_write && has_permission && access == REX_GM_READ;
 
     /* (2) Committed, but not yet mapped in this view. */
     if (RexGmFaultIn(far)) {
@@ -1023,9 +1059,11 @@ bool SkipSpeculativeLoad(ThreadExceptionDump* ctx) {
   FillContext(tc, ctx);
   Exception ex;
   bool classified = true;
-  if (data_abort) {
+  if (misaligned) {
+    classified = false;
+  } else if (data_abort) {
     ex.InitializeAccessViolation(&tc, far,
-                                 is_write ? Exception::AccessViolationOperation::kWrite
+                                 is_write || read_as_write ? Exception::AccessViolationOperation::kWrite
                                           : Exception::AccessViolationOperation::kRead);
   } else if (ec == kEcUnknown) {
     ex.InitializeIllegalInstruction(&tc);
@@ -1033,6 +1071,7 @@ bool SkipSpeculativeLoad(ThreadExceptionDump* ctx) {
     classified = false;
   }
 
+  bool endless = false;
   if (classified) {
     for (size_t i = 0; i < kMaxHandlerCount && handlers_[i].first; ++i) {
       if (!handlers_[i].first(&ex, handlers_[i].second)) {
@@ -1048,7 +1087,7 @@ bool SkipSpeculativeLoad(ThreadExceptionDump* ctx) {
         const bool ok = RexGmQueryProtect(reinterpret_cast<uint8_t*>(far), &len, &a);
         // A read can be retried on REX_GM_READ: it will fault again, but it will land
         // in step 1 and be emulated. A write needs WRITE.
-        const bool retryable = ok && (is_write ? a == REX_GM_WRITE : a != REX_GM_NONE);
+        const bool retryable = ok && (is_write || read_as_write ? a == REX_GM_WRITE : a != REX_GM_NONE);
         if (!retryable) {
           if (EmulateViaShadow(ctx)) {
             RexSwitchPerfCount(3);
@@ -1056,6 +1095,11 @@ bool SkipSpeculativeLoad(ThreadExceptionDump* ctx) {
           }
           break;  // neither retryable nor emulable: goes on to SEH and to fatal
         }
+        if (!g_retry_guard.Again(reinterpret_cast<uint64_t>(armGetTls()), pc, far, armTicksToNs(armGetSystemTick()))) {
+          endless = g_fault_stays = true;
+          break;
+        }
+        if (read_as_write) g_reads_as_writes.Note(pc, far);
       }
       RexSwitchPerfCount(2);
       RexResumeFromException(ctx);
@@ -1073,7 +1117,11 @@ bool SkipSpeculativeLoad(ThreadExceptionDump* ctx) {
   // not another exception: it ends with error 2345-0102.
   (void)far;
   (void)esr;
-  RexSwitchCrashLog(data_abort ? "memory access fault" : "CPU exception", ctx,
+  RexSwitchCrashLog(misaligned   ? "alignment fault (an exclusive access to a crooked address)"
+                    : endless    ? "memory access fault that stays, although the page is there"
+                    : data_abort ? "memory access fault"
+                                 : "CPU exception",
+                    ctx,
                     ctx->sp.x, pc);
   diagAbortWithResult(MAKERESULT(Module_Libnx, 102));
 }
@@ -1095,6 +1143,12 @@ extern "C" void RexSpecLoadReport(FILE* f) {
     seen[i][1] = m;
     all += now[i][0];
     mapped += now[i][1];
+  }
+  if (const uint32_t lists = g_list_reads.count.load(std::memory_order_relaxed), writes = g_reads_as_writes.count.load(std::memory_order_relaxed);
+      lists | writes) {
+    std::fprintf(f, "     watched pages so far: %u reads with a register list (last: image+0x%llx, guest %08llX), %u exclusive loads taken as writes (last: image+0x%llx, guest %08llX)\n",
+                 lists, (unsigned long long)g_list_reads.pc.load(std::memory_order_relaxed), (unsigned long long)g_list_reads.guest.load(std::memory_order_relaxed),
+                 writes, (unsigned long long)g_reads_as_writes.pc.load(std::memory_order_relaxed), (unsigned long long)g_reads_as_writes.guest.load(std::memory_order_relaxed));
   }
   std::fprintf(f, "     look-aheads' reads (%zu in the program): %u could not be made, %u mapped a page\n", n, all, mapped);
   for (int k = 0; k < 6; ++k) {

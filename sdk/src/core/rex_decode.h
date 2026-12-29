@@ -28,7 +28,13 @@
  * (normally a fatal error with diagnostics). Deliberately left out:
  *   - atomics and exclusives (LDXR/STXR/LDADD/CAS...): emulating them without
  *     hardware support would be wrong as soon as there are two threads
- *   - LD1/ST1 and the other vector forms with a register list
+ *     (the handler takes such a load as the write it is made for)
+ *
+ * ac1-nx (2026-12-29): the vector forms with a register list (LD1..LD4 and ST1..ST4, whole registers, one lane, LD1R..LD4R),
+ * the load-acquires (LDAR, LDLAR) and LDNP / STNP are decoded too. Where a watched page is unmapped every read of it comes
+ * here, and a read this file did not know was tried again without end: Assassin's Creed stood still for good on its console.
+ *
+ * Left out as well:
  *   - unaligned accesses that cross the boundary of a mapped page
  */
 #pragma once
@@ -53,6 +59,14 @@ typedef struct {
     bool     sign_extend;  /* sign-extending load */
     bool     extend_to_64; /* the extension goes to 64 bits, otherwise to 32 */
     int64_t  writeback;    /* added to the base after the access, 0 if none */
+    bool     acquire;      /* LDAR: later accesses stay behind it */
+    /* the forms with a register list: 0 registers = none of them */
+    uint8_t  list_regs;    /* registers in the list, 1..4, from rt on (31 is followed by 0) */
+    uint8_t  list_step;    /* elements of one structure: 1 LD1, 2 LD2, ... */
+    uint8_t  list_esize;   /* an element's bytes */
+    uint8_t  list_rbytes;  /* bytes of each register: 8 or 16 */
+    uint8_t  list_form;    /* 0 whole registers, 1 one lane, 2 one element to every lane */
+    uint8_t  list_lane;    /* the lane (form 1) */
     uint64_t address;      /* effective address already computed */
 } RexAccess;
 
@@ -105,6 +119,68 @@ static inline uint64_t RexExtendIndex(uint64_t rm, unsigned option, unsigned shi
     return v << shift;
 }
 
+/* How many bytes the access reads or writes from its address on. */
+static inline size_t RexAccessBytes(const RexAccess* acc) {
+    if (acc->list_regs)
+        return acc->list_form == 0 ? (size_t)acc->list_regs * acc->list_rbytes : (size_t)acc->list_regs * acc->list_esize;
+    return (size_t)acc->bytes * (acc->rt2 != 0xFF ? 2 : 1);
+}
+
+/* LD1..LD4 / ST1..ST4: 0 Q 001100 (whole registers) or 0 Q 001101 (a lane, or an element to every lane). */
+static inline bool RexDecodeList(const ThreadExceptionDump* ctx, uint32_t insn, RexAccess* out) {
+    const unsigned q = (insn >> 30) & 1, post = (insn >> 23) & 1, L = (insn >> 22) & 1, R = (insn >> 21) & 1;
+    const unsigned rm = (insn >> 16) & 0x1F, size = (insn >> 10) & 3;
+    if (!post && rm != 0) return false;
+    out->is_simd = true;
+    out->bytes = 0;
+    out->kind = L ? REX_ACC_LOAD : REX_ACC_STORE;
+    out->list_rbytes = q ? 16 : 8;
+    if ((insn & 0x01000000u) == 0) {
+        if (R) return false;
+        unsigned regs, step;
+        switch ((insn >> 12) & 0xF) {
+            case 0x0: regs = 4; step = 4; break;
+            case 0x2: regs = 4; step = 1; break;
+            case 0x4: regs = 3; step = 3; break;
+            case 0x6: regs = 3; step = 1; break;
+            case 0x7: regs = 1; step = 1; break;
+            case 0x8: regs = 2; step = 2; break;
+            case 0xA: regs = 2; step = 1; break;
+            default: return false;
+        }
+        if (size == 3 && !q && step != 1) return false;
+        out->list_regs = (uint8_t)regs;
+        out->list_step = (uint8_t)step;
+        out->list_esize = (uint8_t)(1u << size);
+        out->list_form = 0;
+    } else {
+        const unsigned opcode = (insn >> 13) & 7, S = (insn >> 12) & 1;
+        const unsigned regs = (((opcode & 1) << 1) | R) + 1;
+        unsigned esize, lane = 0, form = 1;
+        switch (opcode >> 1) {
+            case 0: esize = 1; lane = (q << 3) | (S << 2) | size; break;
+            case 1:
+                if (size & 1) return false;
+                esize = 2; lane = (q << 2) | (S << 1) | (size >> 1); break;
+            case 2:
+                if (size == 0) { esize = 4; lane = (q << 1) | S; }
+                else if (size == 1 && !S) { esize = 8; lane = q; }
+                else return false;
+                break;
+            default:
+                if (!L || S) return false;
+                esize = 1u << size; form = 2; break;
+        }
+        out->list_regs = out->list_step = (uint8_t)regs;
+        out->list_esize = (uint8_t)esize;
+        out->list_lane = (uint8_t)lane;
+        out->list_form = (uint8_t)form;
+    }
+    out->address = RexGprReadSp(ctx, out->rn);
+    if (post) out->writeback = rm == 31 ? (int64_t)RexAccessBytes(out) : (int64_t)RexGprRead(ctx, rm);
+    return true;
+}
+
 /*
  * --- the decoder -------------------------------------------------------
  *
@@ -117,6 +193,8 @@ static inline bool RexDecodeAccess(const ThreadExceptionDump* ctx, uint32_t insn
     out->sign_extend = false;
     out->extend_to_64 = false;
     out->is_simd = false;
+    out->acquire = false;
+    out->list_regs = out->list_step = out->list_esize = out->list_rbytes = out->list_form = out->list_lane = 0;
 
     const unsigned rt = insn & 0x1F;
     const unsigned rn = (insn >> 5) & 0x1F;
@@ -124,6 +202,17 @@ static inline bool RexDecodeAccess(const ThreadExceptionDump* ctx, uint32_t insn
     out->rn = (uint8_t)rn;
 
     const uint64_t base = RexGprReadSp(ctx, rn);
+
+    if ((insn & 0xBE000000u) == 0x0C000000u) return RexDecodeList(ctx, insn, out);
+
+    /* ---- LDAR / LDLAR (B, H, W, X): size:2 001000 1 L 0 11111 o0 11111 Rn Rt; their stores fault as writes */
+    if ((insn & 0x3FFF7C00u) == 0x08DF7C00u) {
+        out->kind    = REX_ACC_LOAD;
+        out->bytes   = (uint8_t)(1u << ((insn >> 30) & 3));
+        out->address = base;
+        out->acquire = true;
+        return true;
+    }
 
     /* ---- LDP / STP -----------------------------------------------------
      * opc:2 101 V:1 0 idx:2 L:1 imm7 Rt2 Rn Rt
@@ -137,7 +226,7 @@ static inline bool RexDecodeAccess(const ThreadExceptionDump* ctx, uint32_t insn
         const unsigned rt2 = (insn >> 10) & 0x1F;
         const int64_t imm7 = RexSignExtend((insn >> 15) & 0x7F, 7);
 
-        if (idx == 0) return false;  /* unallocated form */
+        if (idx == 0 && !v && opc == 1) return false;  /* unallocated form; the others: LDNP / STNP, a signed offset */
 
         unsigned bytes;
         if (v) {
@@ -202,6 +291,7 @@ static inline bool RexDecodeAccess(const ThreadExceptionDump* ctx, uint32_t insn
                 case 2:                                        /* LDRS -> 64 */
                 case 3:                                        /* LDRS -> 32 */
                     if (size == 3) return false;              /* PRFM or others */
+                    if (size == 2 && opc == 3) return false;  /* unallocated */
                     is_load = true;
                     out->sign_extend = true;
                     out->extend_to_64 = (opc == 2);
@@ -257,7 +347,7 @@ static inline bool RexDecodeAccess(const ThreadExceptionDump* ctx, uint32_t insn
         return false;
     }
 
-    return false;  /* not recognized: atomics, vector with list, etc. */
+    return false;  /* not recognized: atomics, etc. */
 }
 
 /*
@@ -270,7 +360,28 @@ static inline void RexEmulateAccess(ThreadExceptionDump* ctx, const RexAccess* a
                                     void* shadow) {
     uint8_t* p = (uint8_t*)shadow;
 
-    if (acc->kind == REX_ACC_LOAD) {
+    if (acc->list_regs) {
+        const unsigned lanes = acc->list_form == 0 ? acc->list_rbytes / acc->list_esize : 1;
+        uint8_t v[4][16];
+        for (unsigned r = 0; r < acc->list_regs; ++r) {
+            /* a whole register's upper half is cleared by an 8-byte load; one lane leaves the others as they are */
+            if (acc->kind == REX_ACC_LOAD && acc->list_form != 1) memset(v[r], 0, 16);
+            else memcpy(v[r], &ctx->fpu_gprs[(acc->rt + r) & 31], 16);
+        }
+        for (unsigned g = 0; g < acc->list_regs; g += acc->list_step) {  /* LD1 of several: one register after the other */
+            for (unsigned e = 0; e < lanes; ++e) {
+                for (unsigned k = 0; k < acc->list_step; ++k, p += acc->list_esize) {
+                    uint8_t* const at = v[g + k] + (acc->list_form == 1 ? acc->list_lane : e) * acc->list_esize;
+                    if (acc->kind == REX_ACC_STORE) memcpy(p, at, acc->list_esize);
+                    else if (acc->list_form == 2)
+                        for (unsigned i = 0; i < acc->list_rbytes; i += acc->list_esize) memcpy(v[g + k] + i, p, acc->list_esize);
+                    else memcpy(at, p, acc->list_esize);
+                }
+            }
+        }
+        if (acc->kind == REX_ACC_LOAD)
+            for (unsigned r = 0; r < acc->list_regs; ++r) memcpy(&ctx->fpu_gprs[(acc->rt + r) & 31], v[r], 16);
+    } else if (acc->kind == REX_ACC_LOAD) {
         if (acc->is_simd) {
             uint8_t* dst = (uint8_t*)&ctx->fpu_gprs[acc->rt];
             memset(dst, 0, 16);
@@ -315,6 +426,7 @@ static inline void RexEmulateAccess(ThreadExceptionDump* ctx, const RexAccess* a
         }
     }
 
+    if (acc->acquire) __atomic_thread_fence(__ATOMIC_ACQUIRE);
     if (acc->writeback)
         RexGprWriteSp(ctx, acc->rn, RexGprReadSp(ctx, acc->rn) + acc->writeback);
 }
