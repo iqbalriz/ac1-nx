@@ -19,13 +19,13 @@ class RetryGuard {
   static constexpr uint64_t kForNs = 2000000000ull, kGapNs = 100000000ull;
 
   // False: this access has been tried long enough.
-  bool Again(uint64_t thread, uint64_t pc, uint64_t far, uint64_t now_ns) {
+  bool Again(uint64_t thread, uint64_t pc, uint64_t fault, uint64_t now_ns) {
     Entry& e = entries_[(thread >> 9 ^ thread >> 15) & 63];
-    const bool same = e.thread.load(std::memory_order_relaxed) == thread && e.pc == pc && e.far == far && now_ns - e.last < kGapNs;
+    const bool same = e.thread.load(std::memory_order_relaxed) == thread && e.pc == pc && e.fault == fault && now_ns - e.last < kGapNs;
     if (!same) {
       e.thread.store(thread, std::memory_order_relaxed);
       e.pc = pc;
-      e.far = far;
+      e.fault = fault;
       e.first = now_ns;
       e.tries = 0;
     }
@@ -37,7 +37,7 @@ class RetryGuard {
   // (Two threads of one entry take it from each other: the count starts again, nothing worse.)
   struct Entry {
     std::atomic<uint64_t> thread{0};
-    uint64_t pc = 0, far = 0, first = 0, last = 0;
+    uint64_t pc = 0, fault = 0, first = 0, last = 0;
     uint32_t tries = 0;
   };
   Entry entries_[64];

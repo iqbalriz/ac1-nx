@@ -13,11 +13,11 @@ rem   folder's cache when it holds the other value. Unset, a new folder has them
 rem   (the option's Switch default), and GUARD_FORMS=ON sets them OFF (a guard needs its hooks). Each form has its own
 rem   PGO profile: pgo\ (hooked) and pgo-inplace\ (in place), docs/building.md.
 rem Uses the VS-bundled CMake/Ninja (Windows paths) and devkitA64 GCC via the toolchain file.
-rem kanelynch-nx (2026-12-05): this PC's Python is in Program Files (as tools/pc_env.bat).
-set "PYROOT=C:\Python314"
+rem Port 1158: VSROOT and PYROOT as in tools\pc_env.bat; not set: this PC's (kanelynch-nx 2026-12-05: Python in Program Files,
+rem VS 2022 Build Tools' CMake and Ninja).
+if "%PYROOT%"=="" set "PYROOT=C:\Python314"
 if not exist "%PYROOT%\python.exe" set "PYROOT=C:\Program Files\Python314"
-set "VSROOT=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools"
-rem kanelynch-nx (2026-12-05): this PC has VS 2022 Build Tools (its CMake and Ninja).
+if "%VSROOT%"=="" set "VSROOT=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools"
 if not exist "%VSROOT%" set "VSROOT=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools"
 set "PATH=%PYROOT%;%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%"
 set "DEVKITPRO=C:/devkitPro"

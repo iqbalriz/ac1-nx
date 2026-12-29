@@ -33,4 +33,4 @@ r = subprocess.run('%s --target=x86_64-pc-windows-msvc -fuse-ld=lld -Wl,/force:u
 missing = [u for u in set(re.findall(r'undefined symbol: (.*)', r.stdout + r.stderr)) if not re.search('spdlog|fmt|Log', u)]
 if r.returncode or missing:
     sys.exit('build_run: link failed\n' + '\n'.join(missing) + r.stderr[-1500:])
-sys.exit(subprocess.run([out + '/test.exe', 'out/renut_image.bin'] + (sys.argv[2:] or ['400000'])).returncode)
+sys.exit(subprocess.run([out + "/test.exe", "out/renut_image.bin"] + (sys.argv[2:] or ["400000"]), timeout=600).returncode)

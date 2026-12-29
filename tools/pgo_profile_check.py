@@ -7,8 +7,8 @@ drops most of the rest, and the build says nothing (-Wno-missing-profile and -Wn
 functions are normal). PGR4's first BOLT-layout build was made that way: 8.81 us a draw on its render thread against 5.2.
 
 This compiles a few of the build's sources again with those warnings on, each into a folder of its own (nothing in the
-build changes), and counts what they say: functions the profile lacks, functions changed since the training run (their counts
-are dropped), and functions that only moved to other lines (their counts are used).
+build changes), and counts what they say. A function changed since the training run is counted too. One that only stands at
+another line ("source locations ... have changed") keeps its counts, GCC uses them: it is shown and is no loss (port 2082).
 
     python tools/pgo_profile_check.py BUILD_DIR [source.cpp ...]      (default: three of the renderer's)
 Exit 1 when a source lost a tenth of its functions or more.
@@ -42,17 +42,13 @@ def checked(command, work):
 
 
 def count(text):
-    """(functions the profile does not have, functions whose control flow or counters changed: GCC drops their counts,
-    functions that only stand at other lines: GCC warns and uses their counts, the profile file itself missing).
-    ac1-nx (2026-12-26): the second and third were one number, and "the control flow of function" was not in it: a
-    diagnostic's #if lines above everything read as "965 changed, LOST" with every count in use, and a function that
-    really lost its counts read as nothing (GCC 16's texts, gcc/coverage.cc: get_coverage_counts)."""
+    """(functions the profile does not have, functions whose shape changed, the profile file itself missing, functions that
+    only moved)."""
     missing = set(re.findall(r"profile for function '([^\n]*?)' not found in profile data", text))
-    changed = set(re.findall(r"the control flow of function '([^\n]*?)' does not match", text))
-    changed |= set(re.findall(r"number of counters in profile data for function '([^\n]*?)' does not match", text))
-    changed |= set(re.findall(r"profile data for function '?([^\n']*?)'? is corrupted", text))
-    moved = set(re.findall(r"source locations for function '([^\n]*?)' have changed", text))
-    return len(missing), len(changed - missing), len(moved - changed - missing), 'profile count data file not found' in text
+    changed = set(re.findall(r"(?:control flow|number of counters|profile data)[^\n]*?for function "
+                             r"'([^\n]*?)'", text)) - missing
+    moved = set(re.findall(r"source locations[^\n]*?for function '([^\n]*?)'", text)) - missing - changed
+    return len(missing), len(changed), 'profile count data file not found' in text, len(moved)
 
 
 def main():
@@ -83,10 +79,10 @@ def main():
                 nm = subprocess.run(['C:/devkitPro/devkitA64/bin/aarch64-none-elf-gcc-nm', '--defined-only',
                                      os.path.join(work, obj[0])], capture_output=True, text=True).stdout
                 functions = len(re.findall(r' [TtWw] ', nm))
-        missing, changed, moved, no_file = count(r.stdout + r.stderr)
+        missing, changed, no_file, moved = count(r.stdout + r.stderr)
         lost = no_file or not made or (missing + changed) * 10 >= max(functions, 1)
         bad |= lost
-        print('%-22s %4d functions, %3d not in the profile, %3d changed since (counts dropped), %3d at other lines only%s%s' % (
+        print('%-22s %4d functions, %3d not in the profile, %3d changed since, %3d only moved%s%s' % (
             source, functions, missing, changed, moved, ', NO PROFILE FILE' if no_file else '', '   LOST' if lost else ''))
         if not made:
             print((r.stdout + r.stderr)[-600:])

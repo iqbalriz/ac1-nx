@@ -141,8 +141,8 @@ inline bool Run(PPCContext& __restrict ctx, uint8_t* base) {
   const V square = simde_mm_dp_ps(way, way, 0xFF);
   const V guess = REX_VRSQRTEFP(square);
   const V better = REX_VMADDFP(guess, REX_VNMSUBFP(simde_mm_mul_ps(square, half), simde_mm_mul_ps(guess, guess), half), guess);
-  const V far = Pick(simde_mm_cmpeq_ps(square, simde_mm_setzero_ps()), square, simde_mm_mul_ps(square, better));
-  const u32 far_bits = u32(simde_mm_extract_epi32(simde_mm_castps_si128(far), 3));
+  const V scaled = Pick(simde_mm_cmpeq_ps(square, simde_mm_setzero_ps()), square, simde_mm_mul_ps(square, better));
+  const u32 far_bits = u32(simde_mm_extract_epi32(simde_mm_castps_si128(scaled), 3));
   const double distance = rex::ppc::SingleToDoublePure(far_bits);
   put(o + 168, rex::ppc::QuietSingleBits(far_bits));
   const auto beyond = [&](u32 limit) { return rex::ppc::SingleToDoublePure(word(v + limit)) < distance; };

@@ -39,13 +39,20 @@ for c in called:
     lines[c] = m[1]
 bodies, wanted = [], sorted({re.match(r'\w+', v)[0] for v in lines.values()})
 for name in ['SetShaderConstantsB'] + wanted:
-    m = re.search(r'^(template <u32 State>\n)?void %s\(.*?\n}\n' % name, source, re.S | re.M)
+    m = re.search(r'^(template <u32 State>\n)?(?:QUICK_HOOKS_REST )?void %s\(.*?\n}\n' % name, source, re.S | re.M)
     if not m:
         sys.exit('extract: no body of %s' % name)
     bodies.append(m[0])
+# The hooks' short way (base port 1402, RENUT_QUICK_HOOK): the two macros for the states' setters, and one entry a hook that has one.
+states = re.findall(r'^#define RENUT_QUICK_(?:STATE|SAMPLER)\((?:[^\n]*\\\n)*[^\n]*\n', source, re.M)
+quick = re.findall(r'\bRENUT_QUICK_(?:STATE|SAMPLER)\(\d+\)', source)
+quick += [m for m in re.findall(r'^RENUT_QUICK_HOOK\(\w+,.*?;\)\n', source, re.S | re.M) if re.match(r'RENUT_QUICK_HOOK\((\w+)', m)[1] in wanted]
+if len(states) != 2 or len(quick) < 40:
+    sys.exit('extract: the short ways were not found (%d macros, %d entries)' % (len(states), len(quick)))
 with open(out + '/hooks.inc', 'w', encoding='utf-8', newline='\n') as f:
-    f.write('namespace {\n' + '\n'.join(bodies) + '}\n')
+    f.write('#define QUICK_HOOKS_REST [[gnu::noinline]]\nnamespace {\n' + '\n'.join(bodies) + '}\n')
+    f.write('namespace banjo::renut_gpu {\nnamespace setters = ::renut::gpu::native::setters;\n' + ''.join(states) + '\n'.join(quick) + '\n}  // namespace banjo::renut_gpu\n')
     for c in sorted(lines):
         f.write('extern "C" REX_FUNC(__imp__sub_%s) { NotReached(); }\nBANJO_RENUT_HOOK(sub_%s, %s);\n' % (c, c, lines[c]))
     f.write('const Setter kSetters[] = {\n' + ''.join('    {0x%s, sub_%s},\n' % (c, c) for c in sorted(lines)) + '};\n')
-print('extract: %d functions, %d setters' % (len(blocks), len(lines)))
+print('extract: %d functions, %d setters, %d short ways' % (len(blocks), len(lines), len(quick)))

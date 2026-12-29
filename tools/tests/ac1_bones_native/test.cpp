@@ -22,26 +22,8 @@ static void CommitGuest(uint8_t*, size_t) {}
 #include <vector>
 
 REX_EXTERN(__imp__sub_827E1F08);
-// The generated code's own checks (this build has them on): counted here, 0 wanted.
-extern "C" {
-volatile unsigned long long g_rex_ro_checked = 0, g_rex_flush_flow_checked = 0, g_rex_r1_checked = 0, g_rex_lr_write_checked = 0;
-volatile unsigned long long g_rex_diet_census[6] = {}, g_rex_nx_census[64] = {};
-unsigned long long g_rex_stack_vectors_compared = 0, g_rex_stack_lanes_compared = 0;
-int g_failed_checks = 0;
-void RexStackRangeBroken(unsigned long long) noexcept { ++g_failed_checks; std::puts("  stack range check"); }
-void RexStackVectorMismatch(unsigned, unsigned) noexcept { ++g_failed_checks; std::puts("  stack vector check"); }
-void RexStackLaneMismatch(double, double) noexcept { ++g_failed_checks; std::puts("  stack lane check"); }
-void RexLrWriteMismatch(unsigned long long, unsigned long long) noexcept { ++g_failed_checks; std::puts("  lr check"); }
-void RexRoMismatch(unsigned a) noexcept { if (g_failed_checks++ < 5) std::printf("  constant at %08X differs from the image\n", a); }
-void RexR1Mismatch(unsigned long long, unsigned long long) noexcept { ++g_failed_checks; std::puts("  r1 check"); }
-void RexFlushFlowMismatch(int on) noexcept { ++g_failed_checks; std::printf("  flush check (%d)\n", on); }
-}
-namespace rex::syscount {
-void Census(unsigned, uint64_t) {}
-void CensusDenormalSite(uint64_t) {}
-void CensusFpuRegionEnd(unsigned) {}
-void CensusSite(unsigned) {}
-}  // namespace rex::syscount
+#define NATIVE_STANDINS_NO_KEYS  // (its native has no key here)
+#include "../native_standins.h"
 bool& FLAGS_ac1_bones_native_storage_() {
   static bool on = true;
   return on;

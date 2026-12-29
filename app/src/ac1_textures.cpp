@@ -5,7 +5,7 @@
 // ([82CB7DDC], the lock is its first word), gets a block, unpacks the texture into it (0x829E42A0) and gives the lock back at the
 // end. Every frame needs the same lock: its last task (0x827D1250) for the housekeeping below, its own loading task (0x821747C8) for
 // each buffer it makes or frees. So a frame waited for a whole texture, or for several, since the loading thread has the lock back
-// before the waiting one is awake. Measured with ac1_lock_census_us on the PC (200 s on foot through Masyaf): held 196 times
+// before the waiting one is awake. Measured on the PC with a census of the game's locks, since taken out (200 s on foot through Masyaf): held 196 times
 // for 0.3 ms and more, up to 9.9 ms, all of them this function; the frame waited for it up to 6.1 ms. On the Switch, whose
 // unpacking takes some ten times as long, these are the pauses of 40 to 100 ms at the edge of a new quarter.
 //

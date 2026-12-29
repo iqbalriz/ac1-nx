@@ -3,14 +3,13 @@
 // many cycles each thread would take. A second a set and a core, so tools/prefetch_tune.py can try thousands.
 //
 //   clang++ -std=c++23 -O3 -Iapp/src -Isdk/include tools/miss_replay.cpp -o miss_replay.exe
-//   miss_replay TRACE.bin [TRACE.bin ...] --sets SETS [--ways 6] [--memory 160] [--l2 21] [--window 16] [--snoop 40] [--fills 10] [--far 8] [--warm 0.4] [--jobs 16] [--loads SITE,SITE,...] [--drop THREAD,...] [--no-trail THREAD,...] [--far-mode 0|1|2] [--objects A0000000-FFD00000]
-//       TRACE.bin@20-60: only that part of the recording (percent), so one recording can be tuned on and judged on
+//   miss_replay TRACE.bin [TRACE.bin ...] --sets SETS [--ways 6] [--memory 160] [--l2 21] [--window 16] [--snoop 40] [--fills 10] [--far 8] [--warm 0.4] [--jobs 16] [--loads SITE,SITE,...] [--drop THREAD,...] [--no-trail THREAD,...] [--far-mode 0|1|2]
 //       a line a set: name, all cycles, the lines from the memory, and each thread's: cycles, those it waited for loads, for prefetches, its prefetches
 //   miss_replay TRACE.bin [TRACE.bin ...] --sets SETS --census SITES OUT           the first set's waits, as the live census writes them
+//       (--census-threads THREAD,...: these threads' only)
 //   in --serve also "mine|WAITS|OUT": WAITS names sites that wait (a number each); OUT gets what told their addresses beforehand:
 //       "<waiting site> <earlier site> a|v <distance> <of 1000 waits> <accesses earlier>" (a: from its address, v: from the word it got)
-//       and, for a wait behind a pointer, what told where that pointer lies: "... p|q <distance> <of 1000 waits> <accesses earlier> <offset>"
-//       (p: from its address, q: from the word it got; the offset: of the wait behind the pointer)
+//       "mine|WAITS|OUT|HOPS" (port 1557): also what leads there through up to HOPS (3) pointers: "<waiting site> <earlier site> array:8|via:8:20|path2:8:0:20|path3:... <offset> ..."
 //   miss_replay TRACE.bin [TRACE.bin ...] --serve        the traces stay loaded: sets on the standard input, then a line "go" (their
 //       lines, then "done") or "census|SITES|OUT" (the first set's), again and again (tools/prefetch_tune.py)
 //
@@ -22,17 +21,23 @@
 // "<site> trail" (port 779: the load writes its line into its thread's trail, and a helper on another core, which
 // has the trail of the round before, asks for what comes next into the shared L2: --trail-ahead 1024 --trail-delay 40000 --trail-cost 3 --trail-fills 10).
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
 #include <map>
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #include "cpu/miss_model.h"
 #include "rex/trail.h"
@@ -50,7 +55,8 @@ struct Rule {
   int place = 0;      // in its set
   std::vector<std::pair<int, bool>> off;  // the offset, into the L2 only
 };
-// Where a look-ahead follows a guess (tools/prefetch_ahead.py, rex_pf_object_; --objects: a rule file's `objects` line).
+// Where a look-ahead follows a guess (tools/prefetch_ahead.py, rex_pf_object_).
+// ac1-nx (2026-12-26): --objects, a rule file's `objects` line.
 static uint32_t g_objects = 0xA0000000u, g_objects_size = 0x5FD00000u;
 static bool Object(uint32_t p) { return p - g_objects < g_objects_size && (p & 3) == 0; }
 // Port 799: each site's own work before its access (sixteenths of a cycle) and its instructions, from a core table: lines
@@ -96,6 +102,11 @@ struct Values {
     if (i != at.begin() && (i - 1)->ea == ea) return (i - 1)->value;
     return 0;
   }
+  // Whether it held `value` then, as far as its loads say: the last one before or the next one got it.
+  bool Held(uint32_t ea, uint32_t when, uint32_t value) const {
+    const auto i = std::lower_bound(at.begin(), at.end(), At{ea, when, 0});
+    return (i != at.end() && i->ea == ea && i->value == value) || (i != at.begin() && (i - 1)->ea == ea && (i - 1)->value == value);
+  }
 };
 
 // The census's counts of one site (only with --census).
@@ -105,7 +116,7 @@ struct Line {
   uint64_t misses = 0, lead = 0;
 };
 struct Site {
-  uint64_t n = 0, l1 = 0, l2 = 0, stall = 0, regular = 0, gap = 0, gaps = 0, value_regular = 0, chained = 0, behind = 0;
+  uint64_t n = 0, l1 = 0, l2 = 0, trips = 0, stall = 0, regular = 0, gap = 0, gaps = 0, value_regular = 0, chained = 0, behind = 0;
   uint32_t last_ea = 0, last_when = 0, last_value = 0, link = 0, value_old = 0;
   int32_t step = 0, usual = 0, value_step = 0;  // usual: the distance between two visits that most had
   uint32_t usual_votes = 0;
@@ -154,16 +165,21 @@ struct Result {
 // last accesses are kept; at a wait of one of the asked sites the distance from each of them to the missing address is counted,
 // from its own address and from the word it loaded. A distance that comes again and again is a rule: "ahead" or "lines" at that
 // earlier place, in another function as a rule, where the object was touched or its pointer read long before.
-// ac1-nx (2026-12-26): the same for the place the missing address's pointer was loaded from: an object known early whose field
-// points to the late line ("array" with a distance for a step, or "list", at the earlier access).
+// Port 1557 (memory round 3, 2026-12-27): and what leads to the line through one, two or three pointers in memory. From the missing address back: which words held a pointer
+// to just in front of it, which held one to just in front of those, and so on; where an earlier access (or the word it loaded) lies just in front of the last of them, that
+// place can follow the pointers itself: the rules array, via, path2 and path3. What the words held is taken from the recording, at that moment.
 struct Mine {
+  static constexpr uint32_t kReach = 256, kField = 128, kChains = 64;  // bytes behind a pointer, at the end and on the way; waits looked at a site and trace
+  using Chain = std::array<uint32_t, 7>;                               // the earlier site, from its word or not, hops, distance, up to two fields on the way, the offset at the end
   struct Seen {
     uint32_t count = 0;
     uint64_t lead = 0;
   };
   struct Wait {
     uint32_t n = 0, samples = 0, all = 0;  // this trace's waits and samples; all traces' samples
-    std::unordered_map<uint64_t, Seen> by;  // Key()'s: the earlier site, which kind, the distance, the offset behind the pointer
+    uint32_t followed = 0, all_followed = 0;  // the same, those whose pointers were looked for
+    std::map<Chain, Seen> chains;
+    std::unordered_map<uint64_t, Seen> by;  // the earlier site (20 bits), which kind, the distance
   };
   static constexpr uint32_t kBack = 1024, kSamples = 384;
   std::unordered_map<uint32_t, Wait> waits;
@@ -174,7 +190,69 @@ struct Mine {
   std::unique_ptr<Ring> rings[256];
   std::vector<uint32_t> mark;  // by site: the last wait that met it, so only its latest access counts
   uint32_t stamp = 0;
-  static uint64_t Key(uint32_t from, uint32_t kind, int32_t d, uint32_t off) { return uint64_t(from) << 32 | kind << 30 | off << 18 | uint32_t(d + 65536); }
+  uint32_t hops = 0;
+  const Values* values = nullptr;
+  std::vector<std::pair<uint32_t, uint32_t>> held;  // (a pointer, where it stood), sorted
+
+  void Start(const Values& v) {  // a trace begins
+    for (auto& q : rings) q.reset();
+    for (auto& [site, w] : waits) w.n = w.samples = w.followed = 0;  // each trace its share
+    values = &v;
+    held.clear();
+    if (!hops) return;
+    for (const Values::At& x : v.at)
+      if (Object(x.value) && !(x.ea & 3)) held.push_back({x.value, x.ea});
+    std::sort(held.begin(), held.end());
+    held.erase(std::unique(held.begin(), held.end()), held.end());
+  }
+  // Every word that held a pointer to one of the `reach` bytes up to `ea` at that moment.
+  template <class F>
+  void Holders(uint32_t ea, uint32_t reach, uint32_t when, uint32_t most, F&& fn) const {
+    auto it = std::lower_bound(held.begin(), held.end(), std::pair<uint32_t, uint32_t>{ea - (reach - 1), 0});
+    for (uint32_t k = 0; it != held.end() && it->first <= ea && k < most; ++it, ++k)
+      if (values->Held(it->second, when, it->first)) fn(it->first, it->second);
+  }
+  void Follow(Wait& w, const Ring& r, uint32_t ea, uint32_t when) {
+    ++w.followed, ++w.all_followed;
+    struct Base {
+      uint32_t site, word, at, back;
+    };
+    std::unordered_map<uint32_t, std::vector<Base>> near;  // the earlier places, each site's latest, by their 256 bytes
+    ++stamp;
+    for (uint32_t back = 1; back <= std::min(r.n, kBack); ++back) {
+      const uint32_t k = (r.n - back) & (kBack - 1), from = r.site[k];
+      if (from >= mark.size()) mark.resize(from + 4096);
+      if (mark[from] == stamp) continue;
+      mark[from] = stamp;
+      if (back < 24) continue;  // too late to follow a pointer and help
+      near[r.ea[k] >> 8].push_back({from, 0, r.ea[k], back});
+      if (Object(r.value[k])) near[r.value[k] >> 8].push_back({from, 1, r.value[k], back});
+    }
+    std::set<Chain> once;
+    const auto Told = [&](uint32_t at, uint32_t hop, uint32_t f1, uint32_t f2, uint32_t off) {
+      for (uint32_t block = (at >> 8) - 1; block != (at >> 8) + 2; ++block) {
+        const auto it = near.find(block);
+        if (it == near.end()) continue;
+        for (const Base& b : it->second) {
+          const int32_t d = int32_t(at - b.at);
+          if (d <= -int32_t(kReach) || d >= int32_t(kReach)) continue;
+          const Chain c{b.site, b.word, hop, uint32_t(d), f1, f2, off};
+          if (!once.insert(c).second) continue;
+          Seen& s = w.chains[c];
+          ++s.count;
+          s.lead += b.back;
+        }
+      }
+    };
+    Holders(ea, kReach, when, 512, [&](uint32_t p, uint32_t a) {
+      Told(a, 1, 0, 0, ea - p);
+      if (hops > 1) Holders(a, kField, when, 64, [&](uint32_t p2, uint32_t a2) {
+        Told(a2, 2, a - p2, 0, ea - p);
+        if (hops > 2) Holders(a2, kField, when, 24, [&](uint32_t p3, uint32_t a3) { Told(a3, 3, a2 - p3, a - p2, ea - p); });
+      });
+    });
+    if (w.chains.size() > 200000) std::erase_if(w.chains, [&](const auto& x) { return x.second.count * 10 < w.all_followed; });
+  }
 
   void Access(uint32_t th, uint32_t site, uint32_t ea, uint32_t value) {
     if (!rings[th]) rings[th] = std::make_unique<Ring>();
@@ -182,7 +260,7 @@ struct Mine {
     const uint32_t k = r.n++ & (kBack - 1);
     r.ea[k] = ea, r.value[k] = value, r.site[k] = site;
   }
-  void Late(uint32_t th, uint32_t site, uint32_t ea) {
+  void Late(uint32_t th, uint32_t site, uint32_t ea, uint32_t when) {
     const auto it = waits.find(site);
     if (it == waits.end() || !rings[th]) return;
     Wait& w = it->second;
@@ -191,31 +269,28 @@ struct Mine {
     ++w.all;
     ++stamp;
     const Ring& r = *rings[th];
-    uint32_t up = 0, off = 0;  // where the pointer it goes through was loaded, and how far behind the pointer it is
+    if (hops && w.followed < kChains) Follow(w, r, ea, when), ++stamp;
     for (uint32_t back = 1; back <= std::min(r.n, kBack); ++back) {
       const uint32_t k = (r.n - back) & (kBack - 1), from = r.site[k];
       if (from >= mark.size()) mark.resize(from + 4096);
-      if (!up && r.value[k] >= 0x10000u && ea - r.value[k] < 4096u) up = r.ea[k], off = ea - r.value[k];
       if (mark[from] == stamp) continue;
       mark[from] = stamp;
       if (back < 12) continue;  // too late to help
-      const auto Add = [&](uint32_t to, uint32_t at, uint32_t kind, int32_t most) {
-        const int32_t d = int32_t(to - at);
-        if (d <= -most || d >= most) return;
-        Seen& s = w.by[Key(from, kind, d, kind & 2 ? off : 0)];
+      const auto Add = [&](uint32_t at, uint64_t kind) {
+        const int32_t d = int32_t(ea - at);
+        if (d <= -65000 || d >= 65000) return;
+        Seen& s = w.by[uint64_t(from) << 32 | kind << 31 | uint32_t(d + 65536)];
         ++s.count;
         s.lead += back;
       };
-      Add(ea, r.ea[k], 0, 65000);
-      if (r.value[k] >= 0x10000u) Add(ea, r.value[k], 1, 65000);
-      if (!up || up == r.ea[k]) continue;
-      if (((up ^ r.ea[k]) >> 12) == 0) Add(up, r.ea[k], 2, 4096);  // (an array rule stays on its page)
-      if (r.value[k] >= 0x10000u) Add(up, r.value[k], 3, 4096);
+      Add(r.ea[k], 0);
+      if (r.value[k] >= 0x10000u) Add(r.value[k], 1);
     }
     if ((w.all & 31) == 0) std::erase_if(w.by, [&](const auto& x) { return x.second.count * 12 < w.all; });
   }
 };
 
+static bool g_uncounted[256];          // port 1556: threads that run but are not in the census (--census-threads names the others)
 static bool g_drop[256];               // threads left out (--drop): those that never wait, for a faster search
 // --no-trail T,T,...: threads the helper does not follow (the console's follows the two busiest, memory_trail_threads, and its
 // judge stops one whose asks do not pay): their trail rules write nothing and cost nothing (a null pointer tested, as there).
@@ -382,7 +457,7 @@ static void Run(const std::vector<Access>& trace, const Values& values, uint32_t
     ++out.accesses[th];
     if (site < core.c16.size()) t.next16 = core.c16[site], t.next_insts = core.insts[site];  // port 799
     t.Next([&](const Tag& l, uint64_t stood) {
-      if (!census) return;
+      if (!census || g_uncounted[th]) return;
       (*census)[l.site].stall += stood;
       if (l.from.site) (*census)[l.from.site].behind += stood;
     });
@@ -393,16 +468,10 @@ static void Run(const std::vector<Access>& trace, const Values& values, uint32_t
         else if (g_far_mode == 1) ++t.prefetches, t.cycles += kPrefetchCost;
         else t.PrefetchFar(*l2, p + uint32_t(off), when);
     };
-    // The look-ahead's own load, its swap, its test. Rules of one place that begin alike read a word once (REX_PF_WALK).
-    uint32_t read = 0, read_ea[16];
-    uint64_t read_ready[16];
-    const auto Read = [&](uint32_t ea, uint64_t from) {
-      for (uint32_t k = 0; k < read; ++k)
-        if (read_ea[k] == ea) return read_ready[k];
+    const auto Read = [&](uint32_t ea, uint64_t from) {  // the look-ahead's own load, its swap, its test
       t.cycles += 5;     // seven instructions: the tests, the swap, the sum
       const auto x = t.Access(*l2, none, ea, from);
       if (t.IsLate(x.ready)) t.Wait(x.ready, {});
-      if (read < 16) read_ea[read] = ea, read_ready[read++] = x.ready;
       return x.ready;
     };
     for (const Rule* r : at[site])
@@ -499,14 +568,15 @@ static void Run(const std::vector<Access>& trace, const Values& values, uint32_t
       x.ready = t.cycles + (x.ready - t.cycles) / g_native_mlp;
     const bool late = !store && t.IsLate(x.ready);
     if (mine) {
-      if (late) mine->Late(th, site, a.ea);
+      if (late) mine->Late(th, site, a.ea, uint32_t(i));
       mine->Access(th, site, a.ea, a.value);
     }
-    if (census) {
+    if (census && !g_uncounted[th]) {
       Site& s = (*census)[site];
       ++s.n;
       s.l1 += x.l1_miss;
       s.l2 += x.l2_miss;
+      s.trips += late && x.l2_miss;
       Pointers<uint32_t>::Source from;
       if (late || x.l2_miss) from = g.pointers.Find(a.ea, t.now);
       if (from.site && !store && (x.l2_miss || x.ready > t.cycles + 2 * kL2Cycles)) Count((*census)[from.site], from, site);
@@ -642,6 +712,10 @@ int main(int argc, char** argv) {
     else if (a == "--no-trail") {
       for (const char* p = argv[++k]; *p; p += std::strcspn(p, ","), p += *p == ',') g_no_trail[std::atoi(p) & 255] = true;
     }
+    else if (a == "--census-threads") {  // port 1556: only these threads' accesses are counted; the others still run and share the L2
+      std::fill(std::begin(g_uncounted), std::end(g_uncounted), true);
+      for (const char* p = argv[++k]; *p; p += std::strcspn(p, ","), p += *p == ',') g_uncounted[std::atoi(p) & 255] = false;
+    }
     else if (a == "--drop") {
       for (const char* p = argv[++k]; *p; p += std::strcspn(p, ","), p += *p == ',') g_drop[std::atoi(p) & 255] = true;
     }
@@ -667,12 +741,12 @@ int main(int argc, char** argv) {
       }
       std::fclose(f);
     }
+    else if (a == "--ways") ways = std::atoi(argv[++k]);
     else if (a == "--objects") {
       unsigned from, end;
       if (std::sscanf(argv[++k], "%x-%x", &from, &end) != 2 || end <= from) return std::fprintf(stderr, "--objects FROM-END, two hexadecimal addresses\n"), 1;
       g_objects = from, g_objects_size = end - from;
     }
-    else if (a == "--ways") ways = std::atoi(argv[++k]);
     else if (a == "--memory") kMemoryCycles = uint64_t(std::atoi(argv[++k]));
     else if (a == "--l2") kL2Cycles = uint64_t(std::atoi(argv[++k]));
     else if (a == "--fills") kFills = std::min(kMostFills, uint32_t(std::atoi(argv[++k])));
@@ -738,10 +812,7 @@ int main(int argc, char** argv) {
     std::vector<std::thread> loaders;
     for (size_t k = 0; k < traces.size(); ++k)
       loaders.emplace_back([&, k] {
-        std::string name = traces[k];
-        int first = 0, last = 100;
-        if (const size_t part = name.rfind('@'); part != name.npos && std::sscanf(name.c_str() + part, "@%d-%d", &first, &last) == 2) name.resize(part);
-        std::FILE* f = std::fopen(name.c_str(), "rb");
+        std::FILE* f = std::fopen(traces[k], "rb");
         if (!f) { missing[k] = 1; return; }
         std::fseek(f, 0, SEEK_END);
 #if defined(_WIN32)
@@ -749,13 +820,8 @@ int main(int argc, char** argv) {
 #else
         const long long size = ftell(f);
 #endif
-        const auto At = [&](int percent) { return size / (long long)sizeof(Access) * std::clamp(percent, 0, 100) / 100; };
-#if defined(_WIN32)
-        _fseeki64(f, At(first) * (long long)sizeof(Access), SEEK_SET);
-#else
-        std::fseek(f, long(At(first) * (long long)sizeof(Access)), SEEK_SET);
-#endif
-        in[k].resize(size_t(std::max(0ll, At(last) - At(first))));
+        std::rewind(f);
+        in[k].resize(size_t(size) / sizeof(Access));
         in[k].resize(std::fread(in[k].data(), sizeof(Access), in[k].size(), f));
         std::fclose(f);
         for (const Access& a : in[k]) most[k] = std::max(most[k], a.what & 0xFFFFFu);
@@ -802,30 +868,42 @@ int main(int argc, char** argv) {
       }
       std::fputc('\n', f);
     }
+    // Port 1557: a wait is booked on the load that stands first, and one or two in its shadow show next to none. Their own trips to the memory, for the search.
+    for (uint32_t i = 1; i <= sites; ++i)
+      if (c[i].trips && !where[i].empty()) std::fprintf(f, "# trips: %u %llu\n", i, (unsigned long long)c[i].trips);
     std::fclose(f);
     return 0;
   };
-  const auto Dig = [&](const char* asked, const char* path) {
+  const auto Dig = [&](const char* asked, const char* path, int hops) {
     Mine m;
+    m.hops = uint32_t(std::clamp(hops, 0, 3));
     if (std::FILE* f = std::fopen(asked, "r")) {
       for (unsigned s; std::fscanf(f, "%u", &s) == 1;) m.waits[s];
       std::fclose(f);
     }
     Result r;
     for (size_t k = 0; k < in.size(); ++k) {
-      for (auto& q : m.rings) q.reset();
-      for (auto& [site, w] : m.waits) w.n = w.samples = 0;  // each trace its share
+      m.Start(values[k]);
       Run(in[k], values[k], sites, sets.at(0), ways, r, nullptr, &m);
     }
     std::FILE* f = std::fopen(path, "w");
     if (!f) return 1;
     for (const auto& [site, w] : m.waits)
       for (const auto& [key, s] : w.by)
-        if (const uint32_t kind = uint32_t(key) >> 30; w.all >= 24 && s.count * 5 >= w.all) {
-          std::fprintf(f, "%u %u %c %d %u %llu", site, uint32_t(key >> 32), "avpq"[kind], int(uint32_t(key) & 0x3FFFF) - 65536, s.count * 1000 / w.all,
-                       (unsigned long long)(s.lead / s.count));
-          std::fprintf(f, kind & 2 ? " %u\n" : "\n", uint32_t(key) >> 18 & 0xFFF);
-        }
+        if (w.all >= 24 && s.count * 5 >= w.all)
+          std::fprintf(f, "%u %u %c %d %u %llu\n", site, uint32_t(key >> 32), key >> 31 & 1 ? 'v' : 'a', int(uint32_t(key) & 0x7FFFFFFF) - 65536,
+                       s.count * 1000 / w.all, (unsigned long long)(s.lead / s.count));
+    for (const auto& [site, w] : m.waits)
+      for (const auto& [c, s] : w.chains) {
+        if (w.all_followed < 24 || s.count * 8 < w.all_followed) continue;      // (each object of a short array has its part of the waits only)
+        static constexpr const char* kKind[] = {"array", "via", "path2", "path3"};
+        std::fprintf(f, "%u %u %s", site, c[0], kKind[c[2] - 1 + c[1]]);
+        if (c[1]) std::fprintf(f, ":0");
+        std::fprintf(f, ":%d", int32_t(c[3]));
+        if (c[2] > 1) std::fprintf(f, ":%u", c[4]);
+        if (c[2] > 2) std::fprintf(f, ":%u", c[5]);
+        std::fprintf(f, " %u %u %llu\n", c[6], s.count * 1000 / w.all_followed, (unsigned long long)(s.lead / s.count));
+      }
     std::fclose(f);
     return 0;
   };
@@ -875,13 +953,16 @@ int main(int argc, char** argv) {
     Score();
     return 0;
   }
+#if defined(_WIN32)
+  _setmode(_fileno(stdin), _O_BINARY);  // port 2013 (splatterhouse-nx, 2026-12-24): read as text from a pipe, a "set" line was lost now and then
+#endif
   for (;;) {
     std::vector<std::string> order;
     sets = ReadSets(stdin, &order);
     if (order.empty()) return 0;  // the input ended
     if (order[0] == "go") Score();
-    else if (order[0] == "mine" && order.size() == 3 && !sets.empty()) {
-      if (Dig(order[1].c_str(), order[2].c_str())) std::puts("failed");
+    else if (order[0] == "mine" && (order.size() == 3 || order.size() == 4) && !sets.empty()) {
+      if (Dig(order[1].c_str(), order[2].c_str(), order.size() == 4 ? std::atoi(order[3].c_str()) : 0)) std::puts("failed");
     }
     else if (order.size() != 3 || sets.empty() || Census(order[1].c_str(), order[2].c_str())) std::puts("failed");
     std::puts("done");

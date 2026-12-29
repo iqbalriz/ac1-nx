@@ -28,33 +28,12 @@ static void CommitGuest(uint8_t*, size_t) {}
 REX_EXTERN(__imp__sub_82137188);
 REX_EXTERN(__imp__sub_827E05D8);
 REX_EXTERN(__imp__sub_821334D0);
-// The generated code's own checks (this build has them on): counted here, 0 wanted.
-extern "C" {
-volatile unsigned long long g_rex_ro_checked = 0, g_rex_flush_flow_checked = 0, g_rex_r1_checked = 0;
-volatile unsigned long long g_rex_diet_census[6] = {}, g_rex_nx_census[64] = {};
-unsigned long long g_rex_stack_vectors_compared = 0, g_rex_stack_lanes_compared = 0;
-int g_failed_checks = 0;
-void RexStackRangeBroken(unsigned long long) noexcept { ++g_failed_checks; std::puts("  stack range check"); }
-void RexStackVectorMismatch(unsigned, unsigned) noexcept { ++g_failed_checks; std::puts("  stack vector check"); }
-void RexRoMismatch(unsigned a) noexcept { if (g_failed_checks++ < 5) std::printf("  constant at %08X differs from the image\n", a); }
-void RexR1Mismatch(unsigned long long, unsigned long long) noexcept { ++g_failed_checks; std::puts("  r1 check"); }
-void RexFlushFlowMismatch(int on) noexcept { ++g_failed_checks; std::printf("  flush check (%d)\n", on); }
-}
-namespace rex::syscount {
-void Census(unsigned, uint64_t) {}
-void CensusDenormalSite(uint64_t) {}
-void CensusFpuRegionEnd(unsigned) {}
-void CensusSite(unsigned) {}
-}  // namespace rex::syscount
-namespace banjo::hand {
-uint8_t g_state[kNatives];
-uint8_t Init(uint32_t) { return 2; }
-void Count(uint32_t, uint32_t) {}
-}  // namespace banjo::hand
+#include "../native_standins.h"
 namespace banjo::renut_gpu::detail {
 extern int8_t g_active;
 }
 extern bool g_null_clears_fetch;
+void SetterDefaults(bool usual);  // renderer.cpp
 
 namespace {
 namespace native = renut::gpu::native;
@@ -90,32 +69,36 @@ uint32_t Garbage() {
 }
 
 struct Plain {};
-uint32_t g_slot;
+uint32_t g_slot, g_plain_calls;
 
 // How the renderer runs: mostly as in the game now (a recording device with a slot of its own, every switch on), else any mix.
 void SetMode() {
   native::SetterHot& h = native::g_setter_hot;
-  const bool usual = !One(3);
-  g_slot = usual || One(2) ? 1 + Below(native::kTouchSlots - 1) : native::kTouchSlots + Below(native::kTouchSinks);
+  const bool drawing = One(2);  // the drawing device, whose setters take the hooks' short way (base port 1401): everything as that way asks
+  const bool usual = drawing || !One(3);
+  g_slot = !drawing && (usual || One(2)) ? 1 + Below(native::kTouchSlots - 1) : native::kTouchSlots + Below(native::kTouchSinks);
   native::g_touch_map[native::TouchMapIndex(kDevice)] = uint64_t(kDevice) << 32 | g_slot;
   native::g_touch_compare = usual || !One(4);
   native::g_tags_apart = usual || One(2);
-  native::g_chain_tags_apart_slot = !usual && One(2) ? g_slot : ~0u;
+  native::g_chain_tags_apart_slot = drawing || (!usual && One(2)) ? g_slot : ~0u;
   native::g_chain_prefetch_slot = !usual && One(2) ? g_slot : ~0u;
   native::g_chain_shadow = shadow;
   native::g_log_slot = !usual && One(2) ? g_slot : ~0u;
+  SetterDefaults(usual);
   native::SyncSetterHot();
   h.on = usual || One(2);
   h.fixed_states = usual || One(2);
   h.fixed_samplers = usual || One(2);
   h.round3 = usual ? 0x7F : uint8_t(rng());
-  h.round4 = usual ? 0x10 : uint8_t(rng());
+  h.round4 = uint8_t((usual ? 0x10 : 0) | rng());
   h.dev_on = !usual && One(3);
   h.dev_va = usual || One(2) ? 0 : kDevice;
   h.dev_slot = g_slot;
   h.dev_bytes = base + kDevice;
-  if (h.dev_on) h.dev_va = kDevice;
-  for (bool& on : ssasr::host50::g_switches.on) on = usual || !One(5);
+  if (h.dev_on || drawing) h.dev_va = kDevice;
+  for (auto& on : ssasr::host50::g_switches.on) on = usual || !One(5);
+  native::PublishPlainDevice();
+  g_plain_calls += h.plain != native::kNoPlainDevice;
 }
 
 uint32_t Filter() { return One(12) ? Garbage() : One(4) ? 4 + Below(3) : Below(3); }
@@ -407,6 +390,7 @@ int main(int argc, char** argv) {
   Measure(kChanged, 3, 0, runs), Measure(kChanged, 1, 0, runs), Measure(kUsed, 4, 0, runs);
   Measure(kResetAll, 0, 0, runs), Measure(kResetAll, 0, 40, runs);
   if (g_failed_checks) std::printf("%d checks of the generated code failed\n", g_failed_checks);
+  std::printf("%u calls with the hooks' short way open\n", g_plain_calls);
   std::puts(r ? "FAILED" : "all the same");
   return r;
 }

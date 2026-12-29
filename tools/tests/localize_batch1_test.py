@@ -37,7 +37,7 @@ def main():
             "RENUT_LOCALIZE_PGO_SHARD" not in text:
         bad.append('the shard pinning')
     pc = open(os.path.join(ROOT, 'tools', 'post_codegen.py'), encoding='utf-8').read()
-    early = pc.index("run(tool('r1_preserve.py'), '--gen', gen, '--out', os.path.join(ROOT, 'out', 'cpu_aggressive_proofs', 'strict'))")
+    early = pc.index("run(tool('r1_preserve.py'), '--gen', gen, '--out', os.path.join(ROOT, 'out', 'cpu_aggressive_proofs', 'strict')")
     if not early < pc.index("run(tool('localize_native.py'), '--gen', gen, '--list', '--bulk')"):
         bad.append('the proof is made after the copies')
     # Every indirect-call form tools/indirect_calls.py writes is a call to the copies (flushed before, reloaded after).
@@ -179,17 +179,20 @@ def main():
     # pure hook's call hands over r1 (the original runs below ctx.r1 when Renut's renderer is off).
     ln._PURE_HOOK_REACH = None
     reach = ln.pure_hook_reach()
-    if not ln.PURE_HOOKS_MORE or reach.get('sub_824DB5C8') != (['r1', 'r3'], ['r3']):
-        bad.append('idea 110: D3DResource_Release %s' % (reach.get('sub_824DB5C8'),))
+    if not ln.PURE_HOOKS_MORE or reach.get('sub_8213AC78') != (['r1', 'r3'], ['r3']):
+        bad.append('idea 110: D3DResource_Release %s' % (reach.get('sub_8213AC78'),))
     if any('r1' not in m for m, _ in reach.values()):
         bad.append('idea 110: a pure hook without r1 in its hand-over')
     # Game-code idea 115: every typed Renut hook, not a raw or shared one, reaches its parameters, r1, r3 and f1.
-    if not ln.PURE_HOOKS_ALL or reach.get('sub_824E0298') != (['f1', 'r1', 'r3'], ['r3', 'f1']):
-        bad.append('idea 115: KickOff_hook %s' % (reach.get('sub_824E0298'),))
+    if not ln.PURE_HOOKS_ALL or reach.get('sub_82132E10') != (['f1', 'r1', 'r3'], ['r3', 'f1']):
+        bad.append('idea 115: KickOff_hook %s' % (reach.get('sub_82132E10'),))
     import glob as _g
     src = '\n'.join(open(f, encoding='utf-8', errors='replace').read() for f in
                     _g.glob(os.path.join(ROOT, 'app', 'src', '**', '*.cpp'), recursive=True))
     raw = set(re.findall(r'\b(?:REX_HOOK_RAW|BANJO_RENUT_HOOK_RAW|BANJO_RENUT_HOOK_SHARED)\(\s*(sub_[0-9A-F]{8})', src))
+    # (Idea 5332, 2026-12-27: a raw one only by its own text: raw_hook_reach, tools/tests/raw_hook_reach_test.py.)
+    by_text = ln.raw_hook_reach(src)
+    raw -= {k for k in raw if k in by_text and reach.get(k) == by_text[k]}
     if raw & set(reach) - {k for k, (m, c) in reach.items() if 'f1' not in m}:
         bad.append('idea 115: a raw or shared hook taken as typed: %s' % sorted(raw & set(reach))[:4])
     # Game-code idea 113: a register named only on unexecuted instructions stays in ctx; one a by-reference member called
@@ -364,7 +367,7 @@ def main():
     # Game-code idea 111: the copies take the r1 proof made under the generated code's assumption, made before them.
     if not ln.R1_PROOF_ASSUMED.endswith(os.path.join('assumed_early', 'r1_preserve.json')):
         bad.append('idea 111: the assumed proof path')
-    a_run = pc.find("os.path.join(ROOT, 'out', 'cpu_aggressive_proofs', 'assumed_early'), '--indirect-preserve')")
+    a_run = pc.find("'--out-indirect', os.path.join(ROOT, 'out', 'cpu_aggressive_proofs', 'assumed_early')]")
     if a_run < 0 or not a_run < pc.index("run(tool('localize_native.py'), '--gen', gen, '--list', '--bulk')"):
         bad.append('idea 111: the assumed proof is not made before the copies')
     if "'assumed_early', 'r1_preserve.json')]" not in pc:

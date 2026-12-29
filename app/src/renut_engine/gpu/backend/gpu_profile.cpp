@@ -22,16 +22,20 @@
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/logging.h>
+#include <rex/mem_where.h>  // port 1540
+#include <rex/platform.h>
 
 #include "profiler/profiler.h"
 #include "renut_engine/gpu/backend/backend.h"
 #if defined(PLUME_DEKO3D)
 #include <plume_deko3d.h>  // vivapinata-nx (2026-11-12): renut_gpu_profile_counters
 #endif
+#include "renut_engine/gpu/backend/render_thread.h"  // port 1590: WaitScope
 #include "renut_engine/gpu/backend/video.h"
 #include "renut_engine/gpu/banjo_renut_deko3d.h"
 #include "renut_engine/gpu/banjo_renut_tuning.h"  // ssasr-nx (2026-12-01): g_ab_off_plain, the profile by A/B half
 #include "renut_engine/gpu/log.h"
+#include "renut_engine/gpu/small_sort.h"  // port 1447
 #include "renut_engine/perf/frame_stats.h"
 
 namespace renut::gpu {
@@ -70,8 +74,7 @@ REXCVAR_DEFINE_INT32(ac1_frame_diag, 0, "AC1/Enhancements",
 
 namespace renut::gpu::gpu_profile {
 
-bool g_recording_timed = false;
-std::atomic<bool> g_frame_diag_recording{false};
+bool g_recording_counts = false;
 
 namespace {
 
@@ -104,7 +107,6 @@ struct Slot {
 std::array<Slot, kFramesInFlight> g_slots;
 
 std::vector<std::string> g_names = {"(list end)", "other"};
-std::unordered_map<std::string, uint32_t> g_ids = {{"(list end)", kEndOfList}, {"other", kOther}};
 
 // Since the last report: GPU nanoseconds per kind, and frames.
 std::vector<uint64_t> g_totals;
@@ -199,7 +201,7 @@ DekoStatsSnap SnapshotDekoStats() {
 }
 #endif
 
-std::string WriteDiagCaptureFile(const std::vector<uint64_t> *frame_ns, bool has_timestamps,
+[[gnu::cold, gnu::noinline]] std::string WriteDiagCaptureFile(const std::vector<uint64_t> *frame_ns, bool has_timestamps,
                                  uint32_t marks_used, uint32_t marks_dropped) {
   std::error_code ec;
   const std::filesystem::path log_dir = rex::filesystem::GetExecutableFolder() / "logs";
@@ -225,7 +227,7 @@ std::string WriteDiagCaptureFile(const std::vector<uint64_t> *frame_ns, bool has
 
   const char *stamp = RexAppBuildStamp ? RexAppBuildStamp() : "unknown";
   const bool stacks_on = RexSwitchPerfStacksActive ? RexSwitchPerfStacksActive() : false;
-  const auto snap = renut::frame_stats::Get();
+  const auto snap = renut::frame_stats::GetNumbers();  // port 1691
   const auto proc_cpu = banjo::profiler::QueryProcessCpuUsage();
 #if defined(PLUME_DEKO3D)  // renut-ultimate: banjo_renut_deko3d.cpp is built for the deko3d back end only
   const std::string d3d_report = banjo::renut_gpu::deko3d::Report();
@@ -280,10 +282,8 @@ std::string WriteDiagCaptureFile(const std::vector<uint64_t> *frame_ns, bool has
     for (const auto &kv : pass_ns) {
       sorted_passes.emplace_back(kv.second, kv.first);
     }
-    std::sort(sorted_passes.begin(), sorted_passes.end(),
-              [](const auto &a, const auto &b) { return a.first > b.first; });
-    std::sort(sorted_labels.begin(), sorted_labels.end(),
-              [](const auto &a, const auto &b) { return a.first > b.first; });
+    SortShortList(sorted_passes, std::greater<>());  // port 1447 (equal times: by name, by number, the last first)
+    SortShortList(sorted_labels, std::greater<>());
 
     std::fprintf(f, "Captured frame GPU total: %.3f ms (marks used %u/%u, dropped %u)\n",
                  double(total_ns) / 1e6, marks_used, kMaxMarks, marks_dropped);
@@ -386,13 +386,17 @@ std::string WriteDiagCaptureFile(const std::vector<uint64_t> *frame_ns, bool has
   return std::string("Saved: logs/") + filename;
 }
 
+#if defined(PLUME_DEKO3D)
+[[gnu::cold, gnu::noinline]] void WriteCounters(VideoState &s, Slot &slot) {
+  banjo::renut_gpu::record::ReportCounter(s.command_list, slot.frag_pool.get(), slot.count, 10);  // FragmentShaderInvocations
+  banjo::renut_gpu::record::ReportCounter(s.command_list, slot.zcull_pool.get(), slot.count * 4, 3);  // ZcullStats
+}
+#endif
 void Write(VideoState &s, Slot &slot, uint32_t label) {
   s.command_list->writeTimestamp(slot.pool.get(), slot.count);
 #if defined(PLUME_DEKO3D)
-  if (slot.frag_pool) {  // vivapinata-nx (2026-11-12, renut_gpu_profile_counters)
-    banjo::renut_gpu::record::ReportCounter(s.command_list, slot.frag_pool.get(), slot.count, 10);  // FragmentShaderInvocations
-    banjo::renut_gpu::record::ReportCounter(s.command_list, slot.zcull_pool.get(), slot.count * 4, 3);  // ZcullStats
-  }
+  if (slot.frag_pool) [[unlikely]]  // vivapinata-nx (2026-11-12, renut_gpu_profile_counters)
+    WriteCounters(s, slot);
 #endif
   slot.labels[slot.count] = label;
   slot.lists[slot.count] = slot.list;
@@ -400,11 +404,31 @@ void Write(VideoState &s, Slot &slot, uint32_t label) {
   slot.current = label;
 }
 
-void Report(double interval) {
-  const auto now = std::chrono::steady_clock::now();
-  if (std::chrono::duration<double>(now - g_last_report).count() < interval || !g_frames)
-    return;
-  g_last_report = now;
+// Port 1442: a counter a label may not have room yet: the vector grows out of line (new labels only).
+[[gnu::cold, gnu::noinline]] void Grow(std::vector<uint64_t> &counts, size_t size) { counts.resize(size); }
+[[gnu::always_inline]] inline void CountIn(std::vector<uint64_t> &counts, uint32_t label) {
+  if (counts.size() <= label) [[unlikely]]
+    Grow(counts, size_t(label) + 1);
+  ++counts[label];
+}
+// Port 1442: the spans between a slot's marks, one loop (it stood here five times): f(label, nanoseconds, the first mark).
+template <typename F>
+[[gnu::always_inline]] inline void ForSpans(const Slot &slot, const uint64_t *ns, uint32_t marks_used, F f) {
+  for (uint32_t i = 0; i + 1 < marks_used; ++i) {
+    if (slot.labels[i] == kEndOfList || slot.lists[i] != slot.lists[i + 1] || ns[i + 1] <= ns[i])
+      continue;
+    f(slot.labels[i], ns[i + 1] - ns[i], i);
+  }
+}
+[[gnu::noinline]] void AddSpans(std::vector<uint64_t> &totals, const Slot &slot, const uint64_t *ns, uint32_t marks_used) {
+  if (totals.size() < g_names.size()) [[unlikely]]
+    Grow(totals, g_names.size());
+  uint64_t *const to = totals.data();
+  ForSpans(slot, ns, marks_used, [&](uint32_t label, uint64_t span, uint32_t) { to[label] += span; });
+}
+
+[[gnu::cold, gnu::noinline]] void Report() {
+  g_last_report = std::chrono::steady_clock::now();
   std::vector<std::pair<uint64_t, uint32_t>> kinds;
   uint64_t total = 0;
   for (uint32_t i = 0; i < g_totals.size(); ++i) {
@@ -413,7 +437,7 @@ void Report(double interval) {
       total += g_totals[i];
     }
   }
-  std::sort(kinds.rbegin(), kinds.rend());
+  SortShortList(kinds, std::greater<>());  // port 1447
   const double per_frame = 1e6 * double(g_frames);
   std::string lines;
   const size_t shown = REXCVAR_GET(banjo_renut_diag_gpu_shaders) ? 60 : 24;
@@ -448,7 +472,9 @@ void Report(double interval) {
       if (on > 0.0 || off > 0.0)
         diffs.emplace_back(off - on, k);
     }
-    std::sort(diffs.begin(), diffs.end(), [](const auto &a, const auto &b) { return std::abs(a.first) > std::abs(b.first); });
+    using Diff = std::pair<double, uint32_t>;
+    const auto by_size = [](const Diff &a, const Diff &b) { return std::abs(a.first) > std::abs(b.first); };
+    SortShortList(diffs, by_size);
     std::string half;
     for (size_t i = 0; i < diffs.size() && i < 30; ++i) {
       const uint32_t k = diffs[i].second;
@@ -473,7 +499,7 @@ void Report(double interval) {
         if (on > 0.0 || off > 0.0)
           td.emplace_back(off - on, k);
       }
-      std::sort(td.begin(), td.end(), [](const auto &a, const auto &b) { return std::abs(a.first) > std::abs(b.first); });
+      SortShortList(td, by_size);
       std::string rows;
       for (size_t i = 0; i < td.size() && i < 12; ++i)
         rows += fmt::format("\n  off - on {:+.3f} ms  {}", td[i].first, g_names[td[i].second]);
@@ -490,14 +516,15 @@ void Report(double interval) {
 
 } // namespace
 
-uint32_t Label(std::string_view name) {
-  auto it = g_ids.find(std::string(name));
-  if (it != g_ids.end())
-    return it->second;
-  const uint32_t id = uint32_t(g_names.size());
+// Port 1447 (idea 6464): looked for in the names themselves; a map of them stood beside the list (2 KB of code, 1.6 at the start).
+// Every caller keeps the answer: a name comes here once a place, a target or a shader, in timed frames.
+[[gnu::cold]] uint32_t Label(std::string_view name) {
+  for (size_t i = 0; i < g_names.size(); ++i) {
+    if (g_names[i] == name)
+      return uint32_t(i);
+  }
   g_names.emplace_back(name);
-  g_ids.emplace(std::string(name), id);
-  return id;
+  return uint32_t(g_names.size() - 1);
 }
 
 std::string_view Name(uint32_t label) {
@@ -513,12 +540,12 @@ void RequestFrameDiagCapture() {
   }
 }
 
-std::string FrameDiagStatus() {
+[[gnu::cold]] std::string FrameDiagStatus() {
   std::lock_guard<std::mutex> lock(g_diag_mutex);
   return g_diag_status;
 }
 
-void FrameDiagNoteEvent(std::string_view line) {
+[[gnu::cold]] void FrameDiagNoteEvent(std::string_view line) {
   if (g_diag_events.size() < kMaxDiagEvents) {
     g_diag_events.emplace_back(line);
   } else {
@@ -530,22 +557,22 @@ uint32_t FrameDiagNextDrawOrdinal() {
   return g_diag_draw_ordinal++;
 }
 
-void CountDraw(VideoState &s, uint32_t label) {
+void CountDrawNow(VideoState &s, uint32_t label) {
   // Counted when recorded; reported with the frames the GPU profile collected (both every frame).
   const Slot &slot = g_slots[s.frame];
-  if (slot.regular_profile) {
-    if (g_draws.size() <= label)
-      g_draws.resize(label + 1);
-    ++g_draws[label];
-  }
-  if (slot.diag_capture) {
-    if (g_diag_label_draws.size() <= label)
-      g_diag_label_draws.resize(label + 1);
-    ++g_diag_label_draws[label];
-  }
+  if (slot.regular_profile)
+    CountIn(g_draws, label);
+  if (slot.diag_capture) [[unlikely]]
+    CountIn(g_diag_label_draws, label);
 }
 
-void Mark(VideoState &s, uint32_t label) {
+void MarkTimed(VideoState &s, const SiteLabel &label) {
+  if (label.id == UINT32_MAX)
+    label.id = Label(label.name);
+  MarkTimed(s, label.id);
+}
+
+void MarkTimed(VideoState &s, uint32_t label) {
   Slot &slot = g_slots[s.frame];
   if (!slot.active || !s.command_list || label == slot.current)
     return;
@@ -554,6 +581,63 @@ void Mark(VideoState &s, uint32_t label) {
     return;
   }
   Write(s, slot, label);
+}
+
+// Port 1442: the one-shot capture's start, out of BeginList (deadpool_frame_diag_at_s above 0 only).
+[[gnu::cold, gnu::noinline]] static void DiagAtBegin(Slot &slot, double diag_at_s) {
+  // armed once, that many seconds after the first list
+  static const auto first = std::chrono::steady_clock::now();
+  static bool fired = false;
+  if (diag_at_s > 0.0 && !fired &&
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - first).count() >= diag_at_s) {
+    fired = true;
+    RequestFrameDiagCapture();
+  }
+  static int32_t asked = 0;  // ac1-nx (2026-12-28): each new number is one more capture
+  if (const int32_t ask = REXCVAR_GET(ac1_frame_diag); ask != asked) {
+    asked = ask;
+    if (ask)
+      RequestFrameDiagCapture();
+  }
+  uint8_t expected = static_cast<uint8_t>(DiagState::Armed);
+  if (!g_diag_state.compare_exchange_strong(expected, static_cast<uint8_t>(DiagState::Recording),
+                                            std::memory_order_acq_rel))
+    return;
+  slot.diag_capture = true;
+  ++g_diag_frame_ordinal;
+  g_diag_draw_ordinal = 0;
+  g_diag_events_dropped = 0;
+  g_diag_events.clear();
+  g_diag_events.reserve(4096);
+  g_diag_label_draws.clear();
+  g_diag_deko3d_trace.clear();
+#if defined(PLUME_DEKO3D)
+  if (IsDeko3D()) {
+    g_diag_dk_start = SnapshotDekoStats();
+    g_diag_prev_deko_trace = plume::g_deko3dTrace;
+    if (!g_diag_prev_deko_trace) {
+      plume::Deko3DTraceTake();
+      plume::g_deko3dTrace = true;
+    }
+  }
+#endif
+  {
+    std::lock_guard<std::mutex> lock(g_diag_mutex);
+    g_diag_status = "Recording frame...";
+  }
+  g_frame_diag_recording.store(true, std::memory_order_release);
+}
+
+// Port 1442: a slot's query pools, made at its first timed frame.
+[[gnu::cold, gnu::noinline]] static void MakePools(VideoState &s, Slot &slot) {
+  slot.pool = s.device->createQueryPool(kMaxMarks);
+  slot.active = slot.pool != nullptr;
+  if (slot.active && CountersOn()) {  // vivapinata-nx (2026-11-12, renut_gpu_profile_counters)
+    slot.frag_pool = s.device->createQueryPool(kMaxMarks);
+    slot.zcull_pool = s.device->createQueryPool(kMaxMarks * 4);
+    if (!slot.frag_pool || !slot.zcull_pool)
+      slot.frag_pool.reset(), slot.zcull_pool.reset();
+  }
 }
 
 void BeginList(VideoState &s) {
@@ -576,60 +660,12 @@ void BeginList(VideoState &s) {
       slot.regular_profile = false;
 
     static const double diag_at_s = REXCVAR_GET(deadpool_frame_diag_at_s);
-    if (diag_at_s > 0.0) {  // armed once, that many seconds after the first list
-      static const auto first = std::chrono::steady_clock::now();
-      static bool fired = false;
-      if (!fired && std::chrono::duration<double>(std::chrono::steady_clock::now() - first).count() >= diag_at_s) {
-        fired = true;
-        RequestFrameDiagCapture();
-      }
-    }
-    static int32_t diag_asked = 0;
-    if (const int32_t ask = REXCVAR_GET(ac1_frame_diag); ask != diag_asked) [[unlikely]] {
-      diag_asked = ask;
-      if (ask)
-        RequestFrameDiagCapture();
-    }
-    uint8_t expected = static_cast<uint8_t>(DiagState::Armed);
-    if ((diag_at_s > 0.0 || diag_asked) &&
-        g_diag_state.compare_exchange_strong(expected, static_cast<uint8_t>(DiagState::Recording),
-                                             std::memory_order_acq_rel)) {
-      slot.diag_capture = true;
-      ++g_diag_frame_ordinal;
-      g_diag_draw_ordinal = 0;
-      g_diag_events_dropped = 0;
-      g_diag_events.clear();
-      g_diag_events.reserve(4096);
-      g_diag_label_draws.clear();
-      g_diag_deko3d_trace.clear();
-#if defined(PLUME_DEKO3D)
-      if (IsDeko3D()) {
-        g_diag_dk_start = SnapshotDekoStats();
-        g_diag_prev_deko_trace = plume::g_deko3dTrace;
-        if (!g_diag_prev_deko_trace) {
-          plume::Deko3DTraceTake();
-          plume::g_deko3dTrace = true;
-        }
-      }
-#endif
-      {
-        std::lock_guard<std::mutex> lock(g_diag_mutex);
-        g_diag_status = "Recording frame...";
-      }
-      g_frame_diag_recording.store(true, std::memory_order_release);
-    }
+    if (diag_at_s > 0.0 || REXCVAR_GET(ac1_frame_diag)) [[unlikely]]  // ac1-nx: ac1_frame_diag, hot
+      DiagAtBegin(slot, diag_at_s);
 
     slot.active = (slot.regular_profile || slot.diag_capture) && s.device->getCapabilities().queryPools;
-    if (slot.active && !slot.pool) {
-      slot.pool = s.device->createQueryPool(kMaxMarks);
-      slot.active = slot.pool != nullptr;
-      if (slot.active && CountersOn()) {  // vivapinata-nx (2026-11-12, renut_gpu_profile_counters)
-        slot.frag_pool = s.device->createQueryPool(kMaxMarks);
-        slot.zcull_pool = s.device->createQueryPool(kMaxMarks * 4);
-        if (!slot.frag_pool || !slot.zcull_pool)
-          slot.frag_pool.reset(), slot.zcull_pool.reset();
-      }
-    }
+    if (slot.active && !slot.pool) [[unlikely]]
+      MakePools(s, slot);
     if (!slot.active)
       slot.regular_profile = false;  // no pool: no draws counted, as the base's CountDraw (it read slot.active)
     // Vulkan queries are reset before they are written again.
@@ -637,11 +673,29 @@ void BeginList(VideoState &s) {
       s.command_list->resetQueryPool(slot.pool.get(), 0, kMaxMarks);
   }
   g_recording_timed = slot.active;  // banjo-nx (2026-10-19, render-thread proposal 7)
+  g_recording_counts = slot.regular_profile || slot.diag_capture;
   if (slot.active && slot.count + 2 < kMaxMarks)
     Write(s, slot, kOther);
 }
 
-void EndList(VideoState &s, bool last_in_frame) {
+// Port 1442: the one-shot capture's end, out of EndList.
+[[gnu::cold, gnu::noinline]] static void DiagAtEnd() {
+  g_frame_diag_recording.store(false, std::memory_order_release);
+#if defined(PLUME_DEKO3D)
+  if (IsDeko3D()) {
+    g_diag_dk_end = SnapshotDekoStats();
+    g_diag_deko3d_trace = plume::Deko3DTraceTake();
+    if (!g_diag_prev_deko_trace) {
+      plume::g_deko3dTrace = false;
+    }
+  }
+#endif
+  g_diag_state.store(static_cast<uint8_t>(DiagState::WaitingGpu), std::memory_order_release);
+  std::lock_guard<std::mutex> lock(g_diag_mutex);
+  g_diag_status = "Waiting for GPU timestamps...";
+}
+
+void EndListNow(VideoState &s, bool last_in_frame) {
   Slot &slot = g_slots[s.frame];
   if (slot.active && s.command_list) {
     if (slot.count < kMaxMarks)
@@ -654,34 +708,14 @@ void EndList(VideoState &s, bool last_in_frame) {
         s.command_list->writeTimestamp(slot.pool.get(), i);
     }
   }
-  if (last_in_frame && slot.diag_capture) {
-    g_frame_diag_recording.store(false, std::memory_order_release);
-#if defined(PLUME_DEKO3D)
-    if (IsDeko3D()) {
-      g_diag_dk_end = SnapshotDekoStats();
-      g_diag_deko3d_trace = plume::Deko3DTraceTake();
-      if (!g_diag_prev_deko_trace) {
-        plume::g_deko3dTrace = false;
-      }
-    }
-#endif
-    g_diag_state.store(static_cast<uint8_t>(DiagState::WaitingGpu), std::memory_order_release);
-    std::lock_guard<std::mutex> lock(g_diag_mutex);
-    g_diag_status = "Waiting for GPU timestamps...";
-  }
+  if (last_in_frame && slot.diag_capture) [[unlikely]]
+    DiagAtEnd();
 }
 
 // ssasr-nx (2026-12-01, the profile by A/B half): a timed frame's spans into the half it was recorded in, and an off
 // half's into its target's (several targets in turn).
-void NoteHalf(const Slot &slot, const uint64_t *ns, uint32_t marks_used) {
-  std::vector<uint64_t> &half = g_half_totals[slot.ab_off ? 1 : 0];
-  if (half.size() < g_names.size())
-    half.resize(g_names.size());
-  for (uint32_t i = 0; i + 1 < marks_used; ++i) {
-    if (slot.labels[i] == kEndOfList || slot.lists[i] != slot.lists[i + 1] || ns[i + 1] <= ns[i])
-      continue;
-    half[slot.labels[i]] += ns[i + 1] - ns[i];
-  }
+static void NoteHalf(const Slot &slot, const uint64_t *ns, uint32_t marks_used) {
+  AddSpans(g_half_totals[slot.ab_off ? 1 : 0], slot, ns, marks_used);
   ++g_half_frames[slot.ab_off ? 1 : 0];
   if (!slot.ab_off)
     return;
@@ -695,18 +729,81 @@ void NoteHalf(const Slot &slot, const uint64_t *ns, uint32_t marks_used) {
   }
   if (!th)
     return;
-  if (th->totals.size() < g_names.size())
-    th->totals.resize(g_names.size());
-  for (uint32_t i = 0; i + 1 < marks_used; ++i) {
-    if (slot.labels[i] == kEndOfList || slot.lists[i] != slot.lists[i + 1] || ns[i + 1] <= ns[i])
-      continue;
-    th->totals[slot.labels[i]] += ns[i + 1] - ns[i];
-  }
+  AddSpans(th->totals, slot, ns, marks_used);
   ++th->frames;
+}
+
+#if defined(PLUME_DEKO3D)
+// Port 1442: out of Collect. vivapinata-nx (2026-11-12, renut_gpu_profile_counters): each span's change of the counters,
+// to its label.
+[[gnu::cold, gnu::noinline]] static void CollectCounters(const Slot &slot, const uint64_t *ns, uint32_t marks_used) {
+  const volatile uint64_t *f = plume::Deko3DQueryPoolWords(slot.frag_pool.get());
+  const volatile uint64_t *z = plume::Deko3DQueryPoolWords(slot.zcull_pool.get());
+  if (!f || !z)
+    return;
+  if (g_frags.size() < g_names.size()) {
+    g_frags.resize(g_names.size());
+    g_zcull.resize(g_names.size());
+  }
+  ForSpans(slot, ns, marks_used, [&](uint32_t k, uint64_t, uint32_t i) {
+    const uint64_t a = f[i * 2], b = f[(i + 1) * 2];
+    if (b >= a)
+      g_frags[k] += b - a;
+    // the four 16-byte entries of a mark's Zcull report, read as eight 32-bit words
+    for (int w = 0; w < 8; ++w) {
+      const uint64_t wa = z[i * 8 + w / 2] >> (32 * (w & 1)) & 0xFFFFFFFFull;
+      const uint64_t wb = z[(i + 1) * 8 + w / 2] >> (32 * (w & 1)) & 0xFFFFFFFFull;
+      if (wb >= wa)
+        g_zcull[k][w] += wb - wa;
+    }
+  });
+}
+#endif
+
+// Port 1442: the one-shot capture's file, out of Collect.
+[[gnu::cold, gnu::noinline]] static void CollectDiag(const Slot &slot, const uint64_t *ns, uint32_t marks_used,
+                                                     uint32_t marks_dropped) {
+  std::vector<uint64_t> frame_ns;
+  if (ns && marks_used > 1) {
+    AddSpans(frame_ns, slot, ns, marks_used);
+    // transformers-nx (2026-12-09, diagnostic): section 6, the spans in order: mark, list, start and length in
+    // microseconds from the frame's first mark, pixels shaded (with the counters), label.
+#if defined(PLUME_DEKO3D)
+    const volatile uint64_t *frag = slot.frag_pool ? plume::Deko3DQueryPoolWords(slot.frag_pool.get()) : nullptr;
+#else
+    const volatile uint64_t *frag = nullptr;
+#endif
+    g_diag_timeline.clear();
+    g_diag_timeline += "mark list   start_us     len_us   pixels  label\n";
+    for (uint32_t i = 0; i + 1 < marks_used; ++i) {
+      if (slot.labels[i] == kEndOfList || slot.lists[i] != slot.lists[i + 1] || ns[i + 1] < ns[i])
+        continue;
+      const uint32_t lbl = slot.labels[i];
+      const uint64_t px = frag && frag[(i + 1) * 2] >= frag[i * 2] ? frag[(i + 1) * 2] - frag[i * 2] : 0;
+      g_diag_timeline += fmt::format("{:4} {:4} {:10.1f} {:10.1f} {:8}  {}\n", i, slot.lists[i],
+                                     double(ns[i] - ns[0]) / 1000.0, double(ns[i + 1] - ns[i]) / 1000.0,
+                                     frag ? std::to_string(px) : std::string("-"),
+                                     lbl < g_names.size() ? g_names[lbl] : std::string("?"));
+    }
+  }
+  const std::string status = WriteDiagCaptureFile(ns ? &frame_ns : nullptr, ns != nullptr, marks_used, marks_dropped);
+  std::vector<std::string>().swap(g_diag_events);
+  std::vector<uint64_t>().swap(g_diag_label_draws);
+  std::string().swap(g_diag_deko3d_trace);
+  std::string().swap(g_diag_timeline);
+  {
+    std::lock_guard<std::mutex> lock(g_diag_mutex);
+    g_diag_status = status;
+  }
+  g_diag_state.store(static_cast<uint8_t>(DiagState::Idle), std::memory_order_release);
 }
 
 void Collect(VideoState &s, uint32_t index) {
   (void)s;
+#if REX_PLATFORM_SWITCH
+  static uint64_t collected = 0;  // port 1540: the frames counted, also those not timed
+  ++collected;
+#endif
   Slot &slot = g_slots[index];
   const bool regular = slot.regular_profile;
   const bool diag = slot.diag_capture;
@@ -728,89 +825,31 @@ void Collect(VideoState &s, uint32_t index) {
   }
 
   if (regular && ns) {
-    if (g_totals.size() < g_names.size())
-      g_totals.resize(g_names.size());
-    for (uint32_t i = 0; i + 1 < marks_used; ++i) {
-      if (slot.labels[i] == kEndOfList || slot.lists[i] != slot.lists[i + 1] || ns[i + 1] <= ns[i])
-        continue;
-      g_totals[slot.labels[i]] += ns[i + 1] - ns[i];
-    }
+    AddSpans(g_totals, slot, ns, marks_used);
     NoteHalf(slot, ns, marks_used);  // ssasr-nx (2026-12-01): the profile by A/B half
-#if defined(PLUME_DEKO3D)
-    // vivapinata-nx (2026-11-12, renut_gpu_profile_counters): each span's change of the counters, to its label.
-    if (slot.frag_pool) {
-      const volatile uint64_t *f = plume::Deko3DQueryPoolWords(slot.frag_pool.get());
-      const volatile uint64_t *z = plume::Deko3DQueryPoolWords(slot.zcull_pool.get());
-      if (f && z) {
-        if (g_frags.size() < g_names.size()) {
-          g_frags.resize(g_names.size());
-          g_zcull.resize(g_names.size());
-        }
-        for (uint32_t i = 0; i + 1 < marks_used; ++i) {
-          if (slot.labels[i] == kEndOfList || slot.lists[i] != slot.lists[i + 1] || ns[i + 1] <= ns[i])
-            continue;
-          const uint32_t k = slot.labels[i];
-          const uint64_t a = f[i * 2], b = f[(i + 1) * 2];
-          if (b >= a)
-            g_frags[k] += b - a;
-          // the four 16-byte entries of a mark's Zcull report, read as eight 32-bit words
-          for (int w = 0; w < 8; ++w) {
-            const uint64_t wa = z[i * 8 + w / 2] >> (32 * (w & 1)) & 0xFFFFFFFFull;
-            const uint64_t wb = z[(i + 1) * 8 + w / 2] >> (32 * (w & 1)) & 0xFFFFFFFFull;
-            if (wb >= wa)
-              g_zcull[k][w] += wb - wa;
-          }
-        }
-      }
-    }
+#if REX_PLATFORM_SWITCH
+    // Port 1540: when the GPU did what, for the memory's price by pass. (Marks dropped: the frame's end is not known.)
+    if (RexMemWhereOn() && !marks_dropped) [[unlikely]]
+      RexMemWhereFrame(collected, slot.ab_off, ns, slot.labels.data(), marks_used, [](uint32_t label, size_t *length) {
+        const std::string_view name = Name(label);
+        *length = name.size();
+        return name.data();
+      });
 #endif
-    ++g_frames;
-    Report(REXCVAR_GET(renut_gpu_profile));
+#if defined(PLUME_DEKO3D)
+    if (slot.frag_pool) [[unlikely]]
+      CollectCounters(slot, ns, marks_used);
+#endif
+    ++g_frames;  // so Report always has a frame to report
+    if (std::chrono::duration<double>(std::chrono::steady_clock::now() - g_last_report).count() >=
+        REXCVAR_GET(renut_gpu_profile)) [[unlikely]] {
+      const render_thread::WaitScope lines("the GPU profile's lines");  // port 1590: 46 ms with the log on the SD card: no frame's work
+      Report();
+    }
   }
 
-  if (diag) {
-    std::vector<uint64_t> frame_ns;
-    if (ns && marks_used > 1) {
-      frame_ns.assign(g_names.size(), 0);
-      for (uint32_t i = 0; i + 1 < marks_used; ++i) {
-        if (slot.labels[i] == kEndOfList || slot.lists[i] != slot.lists[i + 1] || ns[i + 1] <= ns[i])
-          continue;
-        const uint32_t lbl = slot.labels[i];
-        if (lbl < frame_ns.size())
-          frame_ns[lbl] += ns[i + 1] - ns[i];
-      }
-      // transformers-nx (2026-12-09, diagnostic): section 6, the spans in order: mark, list, start and length in
-      // microseconds from the frame's first mark, pixels shaded (with the counters), label.
-#if defined(PLUME_DEKO3D)
-      const volatile uint64_t *frag = slot.frag_pool ? plume::Deko3DQueryPoolWords(slot.frag_pool.get()) : nullptr;
-#else
-      const volatile uint64_t *frag = nullptr;
-#endif
-      g_diag_timeline.clear();
-      g_diag_timeline += "mark list   start_us     len_us   pixels  label\n";
-      for (uint32_t i = 0; i + 1 < marks_used; ++i) {
-        if (slot.labels[i] == kEndOfList || slot.lists[i] != slot.lists[i + 1] || ns[i + 1] < ns[i])
-          continue;
-        const uint32_t lbl = slot.labels[i];
-        const uint64_t px = frag && frag[(i + 1) * 2] >= frag[i * 2] ? frag[(i + 1) * 2] - frag[i * 2] : 0;
-        g_diag_timeline += fmt::format("{:4} {:4} {:10.1f} {:10.1f} {:8}  {}\n", i, slot.lists[i],
-                                       double(ns[i] - ns[0]) / 1000.0, double(ns[i + 1] - ns[i]) / 1000.0,
-                                       frag ? std::to_string(px) : std::string("-"),
-                                       lbl < g_names.size() ? g_names[lbl] : std::string("?"));
-      }
-    }
-    const std::string status = WriteDiagCaptureFile(ns ? &frame_ns : nullptr, has_timestamps && ns != nullptr,
-                                                    marks_used, marks_dropped);
-    std::vector<std::string>().swap(g_diag_events);
-    std::vector<uint64_t>().swap(g_diag_label_draws);
-    std::string().swap(g_diag_deko3d_trace);
-    std::string().swap(g_diag_timeline);
-    {
-      std::lock_guard<std::mutex> lock(g_diag_mutex);
-      g_diag_status = status;
-    }
-    g_diag_state.store(static_cast<uint8_t>(DiagState::Idle), std::memory_order_release);
-  }
+  if (diag) [[unlikely]]
+    CollectDiag(slot, ns, marks_used, marks_dropped);
 }
 
 } // namespace renut::gpu::gpu_profile

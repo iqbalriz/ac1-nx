@@ -20,7 +20,10 @@
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/filesystem/devices/host_path_device.h>
+#include <rex/filesystem/no_throw.h>  // port 2071
 #include <rex/filesystem/vfs.h>
+#include <rex/kernel/xam/content_create_rule.h>  // port 1763
+#include <rex/kernel/xam/overlapped_rules.h>  // port 1010
 #include <rex/kernel/xam/private.h>
 #include <rex/logging.h>
 #include <rex/math.h>
@@ -28,8 +31,10 @@
 #include <rex/types.h>
 #include <rex/string.h>
 #include <rex/system/kernel_state.h>
+#include <rex/system/thread_state.h>  // port 1010
 #include <rex/system/xam/content_device.h>
 #include <rex/system/xenumerator.h>
+#include <rex/system/xthread.h>  // port 1010
 #include <rex/system/xtypes.h>
 
 REXCVAR_DEFINE_UINT32(license_mask, 0, "Kernel", "Set license mask for activated content");
@@ -40,19 +45,36 @@ REXCVAR_DEFINE_BOOL(xam_content_resolve, false, "Kernel",
                     "view of the content root, registered on first use) that the game can open. "
                     "false, or content not found: 'not found', as before (port 568). Off by default: a game that asks "
                     "for DLC it has installed takes its 'DLC present' path once this answers");
-
-// kanelynch-nx (2026-12-20): XamContentCreate(Ex) with an overlapped: the game's caller may pass the disposition and
-// license mask pointers on its own stack and return at once (Kane & Lynch's DLC open, sub_8257DF98: r7 = r1+88,
-// r8 = r1+84, then its frame is gone). The deferred open wrote both when it finished, on the dispatch thread, into
-// whatever frame the main thread had there by then: a 0 into a live stack slot, and twice in five console starts the main
-// thread crashed in that millisecond (a call to 0 at lr 822D676C; a stale list pointer in sub_82482200). The open
-// now runs in the call (the outputs written while the caller's frame is live) and only the overlapped's completion
-// (result, event, APC) is deferred, as before. false: the whole open deferred, as before.
+// Port 1010 (kanelynch-nx 4cf8bd86, iqbalriz; spongebob-nx has it too, 2026-12-26): with an overlapped, the create or
+// open ran on the dispatch thread and wrote the disposition and the license mask when it ended. Both may lie in the
+// caller's own stack frame, and the caller may return at once (Kane & Lynch's DLC open, sub_8257DF98: r1+88 and r1+84):
+// the late write then landed in whatever frame was there by then, and 3 of 6 console starts crashed (a call to 0, a
+// stale list pointer). Now such an operation runs in the call, while that frame is live, and only the overlapped's
+// completion (result, event, APC) is deferred. Unlike the peer's, only when an output is on the caller's stack (or the
+// stack is unknown): every other caller keeps the deferred open, which does not hold up its thread.
 REXCVAR_DEFINE_BOOL(xam_content_create_outputs_now, true, "Kernel",
-                    "XamContentCreate with an overlapped: the create or open is done in the call, so the disposition "
-                    "and license mask are written while the caller's frame (which may hold them) is live; the "
-                    "overlapped still completes later. false: the whole operation deferred, the outputs written when "
-                    "it ends (into a stack the caller may have left)")
+                    "XamContentCreate with an overlapped whose disposition or license mask pointer is on the caller's "
+                    "stack: the create or open is done in the call, so both are written while that frame is live; the "
+                    "overlapped still completes later (kanelynch-nx: a late write into a frame the caller had left "
+                    "crashed the game). false: always deferred, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// Port 1763 (svr2007-nx, seaman-271, who has them from WWE-SVR2007-RECOMP; 2026-12-27): three things SmackDown vs. Raw 2007 needs of its saves,
+// each a key of its own and off: what the 360 does in the first two cases is not known from another source, and the third holds
+// up the calling thread for the length of a create or an open.
+REXCVAR_DEFINE_BOOL(xam_content_reopen_root, false, "Kernel",
+                    "XamContentCreate closes a package still open under the same root name first, in every mode, as CREATE_ALWAYS "
+                    "does (SmackDown vs. Raw 2007 opens its profile again without closing it). false: such a call fails with "
+                    "ALREADY_EXISTS, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(xam_content_create_always_keeps, false, "Kernel",
+                    "XamContentCreate with CREATE_ALWAYS opens a package that exists with the files it has (SmackDown vs. Raw 2007 "
+                    "opens its save so every time and writes only what changed: a new package lost the rest). false: a new, "
+                    "empty package, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(xam_content_create_in_call, false, "Kernel",
+                    "XamContentCreate with an overlapped always does its work in the call, wherever its outputs lie (a game that "
+                    "reads the disposition right after the call, before the overlapped is complete, found 0); the overlapped "
+                    "still completes later. false: only as xam_content_create_outputs_now says")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 // ac1-nx (2026-12-27): Assassin's Creed saves by itself every few minutes while the player walks: overlapped calls only,
@@ -60,7 +82,7 @@ REXCVAR_DEFINE_BOOL(xam_content_create_outputs_now, true, "Kernel",
 // no disposition or license mask pointer. The create ran in the call: the old save set aside, the new folder, its mount and
 // its header on the card, 50 to 75 ms of one frame on the Switch, and the close another 15 to 27 ms of a later one. Both
 // are done by the dispatch thread now and the overlapped completes when they are over, as the console's XAM does it.
-// Nothing goes into the caller's stack: with an output pointer the create stays in the call (the key above).
+// Nothing goes into the caller's stack: with an output pointer the create stays in the call (xam_content_create_outputs_now).
 REXCVAR_DEFINE_BOOL(xam_content_async, true, "Kernel",
                     "XamContentCreate with an overlapped and no disposition or license mask pointer, and XamContentClose "
                     "with an overlapped, do their work on the kernel's dispatch thread: the game's frame does not wait "
@@ -126,12 +148,12 @@ static u32 ResolveContentPath(const XCONTENT_DATA& content, uint32_t buffer_size
     content_manager->WriteContentHeaderFile(xuid, data);
   if (!std::filesystem::is_regular_file(host_file, ec)) {
     const auto pkg_dir = content_manager->ResolvePackagePath(xuid, data);
-    for (const auto& entry : std::filesystem::directory_iterator(pkg_dir, ec)) {
-      if (entry.is_regular_file(ec)) {
-        host_file = entry.path();
-        break;
-      }
-    }
+    std::error_code walk_error;
+    rex::filesystem::WalkFolder(pkg_dir, walk_error, [&](const std::filesystem::directory_entry& entry) {
+      if (!entry.is_regular_file(ec)) return true;
+      host_file = entry.path();
+      return false;
+    });
   }
   if (!std::filesystem::is_regular_file(host_file, ec))
     return X_ERROR_FILE_NOT_FOUND;
@@ -233,6 +255,18 @@ u32 XamContentCreateEnumerator_entry(u32 user_index, u32 device_id, u32 content_
 
 enum class kDispositionState : uint32_t { Unknown = 0, Create = 1, Open = 2 };
 
+// Port 1010: does this guest pointer point into the stack of the thread that makes the call?
+static bool OnCallerStack(uint32_t output) {
+  auto* thread = XThread::GetCurrentThread();
+  auto* ts = rex::runtime::ThreadState::Get();
+  if (!output || !thread || !thread->is_guest_thread() || !ts || !ts->context()) {
+    return false;
+  }
+  const auto* kt = thread->guest_object<X_KTHREAD>();
+  return OutputOnCallerStack(output, ts->context()->r1.u32, kt ? uint32_t(kt->stack_limit) : 0,
+                             kt ? uint32_t(kt->stack_base) : 0);
+}
+
 u32 xeXamContentCreate(u32 user_index, mapped_string root_name, mapped_void content_data_ptr,
                        u32 content_data_size, u32 flags, mapped_u32 disposition_ptr,
                        mapped_u32 license_mask_ptr, u32 cache_size, u64 content_size,
@@ -265,6 +299,13 @@ u32 xeXamContentCreate(u32 user_index, mapped_string root_name, mapped_void cont
     const auto started = std::chrono::steady_clock::now();  // ac1-nx
     X_RESULT result = X_ERROR_INVALID_PARAMETER;
     kDispositionState disposition = kDispositionState::Unknown;
+    const ContentCreateSteps steps = ContentCreateStepsFor(flags & 0xF, REXCVAR_GET(xam_content_reopen_root),
+                                                           REXCVAR_GET(xam_content_create_always_keeps));  // port 1763
+    if (steps.close_root && (flags & 0xF) != 5) {
+      // Close any existing mount under this root name first.
+      // Games may reuse the same root without explicitly closing.
+      content_manager->CloseContent(root_name);
+    }
     switch (flags & 0xF) {
       case 1:  // CREATE_NEW
                // Fail if exists.
@@ -276,10 +317,8 @@ u32 xeXamContentCreate(u32 user_index, mapped_string root_name, mapped_void cont
         break;
       case 2:  // CREATE_ALWAYS
                // Overwrite existing, if any.
-        // Close any existing mount under this root name first.
-        // Games may reuse the same root without explicitly closing.
-        content_manager->CloseContent(root_name);
-        if (content_manager->ContentExists(xuid, content_data)) {
+        // (The root was closed above.)
+        if (steps.set_aside && content_manager->ContentExists(xuid, content_data)) {
           // blur-nx 1.0.2 (2026-11-26, GitHub issue #9): set aside until the new one is closed, not deleted (a game
           // closed while writing it left the save empty); ContentManager::SetAsideContent.
           content_manager->SetAsideContent(xuid, content_data);
@@ -366,11 +405,16 @@ u32 xeXamContentCreate(u32 user_index, mapped_string root_name, mapped_void cont
     uint32_t extended_error, length;
     return run(extended_error, length);
   } else {
+    // Port 1010: see xam_content_create_outputs_now.
     static const bool outputs_now = REXCVAR_GET(xam_content_create_outputs_now);
+    static const bool in_call = REXCVAR_GET(xam_content_create_in_call);  // port 1763
     static const bool off_thread = REXCVAR_GET(xam_content_async);  // ac1-nx
-    const bool no_outputs = !disposition_ptr && !license_mask_ptr;
-    if (outputs_now && !(off_thread && no_outputs)) {
-      // kanelynch-nx (2026-12-20): see xam_content_create_outputs_now.
+    if (!(off_thread && !disposition_ptr && !license_mask_ptr) &&
+        ContentCreateInCall(outputs_now,
+                            outputs_now && !in_call &&
+                                (OnCallerStack(disposition_ptr.guest_address()) ||
+                                 OnCallerStack(license_mask_ptr.guest_address())),
+                            in_call)) {
       uint32_t extended_error = 0, length = 0;
       const X_RESULT result = run(extended_error, length);
       REX_KERNEL_STATE()->CompleteOverlappedDeferredEx(

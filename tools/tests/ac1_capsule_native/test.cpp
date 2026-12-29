@@ -22,36 +22,7 @@ static void CommitGuest(uint8_t*, size_t) {}
 #include <vector>
 
 REX_EXTERN(__imp__sub_82A0E8E8);
-// The generated code's own checks (this build has them on): counted here, 0 wanted.
-extern "C" {
-volatile unsigned long long g_rex_ro_checked = 0, g_rex_flush_flow_checked = 0, g_rex_r1_checked = 0, g_rex_promoted_calls = 0;
-volatile unsigned long long g_rex_diet_census[6] = {}, g_rex_nx_census[64] = {};
-unsigned char g_rex_indirect_census = 0;
-int g_failed_checks = 0;
-void RexRoMismatch(unsigned a) noexcept { if (g_failed_checks++ < 5) std::printf("  constant at %08X differs from the image\n", a); }
-void RexR1Mismatch(unsigned long long, unsigned long long) noexcept { ++g_failed_checks; std::puts("  r1 check"); }
-void RexFlushFlowMismatch(int on) noexcept { ++g_failed_checks; std::printf("  flush check (%d)\n", on); }
-void RexPromotedMismatch(unsigned) noexcept {}  // no function table here
-volatile unsigned long long g_rex_stack_fwd_checked = 0;
-unsigned long long g_rex_stack_vectors_compared = 0, g_rex_stack_lanes_compared = 0;
-void RexStackFwdMismatch(unsigned) noexcept { ++g_failed_checks; }
-void RexStackRangeBroken(unsigned long long) noexcept { ++g_failed_checks; }
-void RexStackVectorMismatch(unsigned, unsigned) noexcept { ++g_failed_checks; }
-void RexStackLaneMismatch(double, double) noexcept { ++g_failed_checks; }
-void RexStackWordMismatch(unsigned, unsigned) noexcept { ++g_failed_checks; }
-void RexIndirectCensus(unsigned, unsigned, unsigned) noexcept {}
-}
-namespace rex::syscount {
-void Census(unsigned, uint64_t) {}
-void CensusDenormalSite(uint64_t) {}
-void CensusFpuRegionEnd(unsigned) {}
-void CensusSite(unsigned) {}
-}  // namespace rex::syscount
-namespace banjo::hand {
-uint8_t g_state[kNatives] = {};
-uint8_t Init(uint32_t) { return 2; }
-void Count(uint32_t, uint32_t) {}
-}  // namespace banjo::hand
+#include "../native_standins.h"
 
 namespace {
 constexpr uint32_t kData = 0x40100000, kSize = 0x1000, kStack = 0x70100000, kStackLen = 0x10000;

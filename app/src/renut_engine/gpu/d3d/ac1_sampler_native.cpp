@@ -47,7 +47,35 @@ u32 Word(const u8* p) {
   return *reinterpret_cast<const be_u32*>(p);
 }
 
-// Whether SetWordsCompared may stand for SetW here (GroupedWritesOk without its A/B bit).
+// N contiguous words set as a group: each compared, only the changed ones written, and the lines they are in marked once, with the
+// chain shadow's asked for as Device::TouchLogged does. The caller has checked compare-on-set and that the device is not the setter
+// log's (Grouped): no log entries here. The lines from the first changed word to the last: for words within two lines, exactly those
+// that hold a change. (pgr4-nx's Device::SetWordsCompared, A/B 607; the base has Device::SetWords in its place since port 1404, which
+// takes 2 to 8 words and sets them one by one when one differs. The groups here have up to 16.)
+template <u32 N>
+[[gnu::always_inline]] inline void SetWordsCompared(const Device& d, u32 offset, const u32 (&value)[N]) {
+  static_assert(N >= 1 && N <= 16);  // (at most 64 bytes: two lines at most)
+  be_u32* const word = reinterpret_cast<be_u32*>(d.bytes + offset);
+  u32 changed = 0;
+  for (u32 k = 0; k < N; ++k) {
+    if (u32(word[k]) != value[k]) {
+      word[k] = value[k];
+      changed |= 1u << k;
+    }
+  }
+  if (!changed)
+    return;
+  const u32 first = offset + 4 * u32(std::countr_zero(changed));
+  const u32 last = offset + 4 * u32(31 - std::countl_zero(changed)) + 3;
+  native::g_touch[d.slot].chunks |= native::TouchBit(first) | native::TouchBit(last);
+  if (d.slot == native::SetterField(native::g_setter_hot.chain_prefetch_slot, native::g_chain_prefetch_slot)) {
+    const u8* const shadow = native::SetterField(native::g_setter_hot.chain_shadow, native::g_chain_shadow);
+    __builtin_prefetch(shadow + (first & ~63u));
+    __builtin_prefetch(shadow + (last & ~63u));
+  }
+}
+
+// Whether SetWordsCompared may stand for SetW here.
 bool Grouped(const Device& d) {
   return native::SetterField(native::g_setter_hot.touch_compare, native::g_touch_compare) &&
          d.slot != native::SetterField(native::g_setter_hot.log_slot, native::g_log_slot);
@@ -62,7 +90,7 @@ bool Grouped(const Device& d) {
 template <u32 N>
 [[gnu::always_inline]] inline void SetWordsHere(Device& d, bool grouped, u32 offset, const u32 (&words)[N]) {
   if (grouped) [[likely]]
-    d.SetWordsCompared(offset, words);
+    SetWordsCompared(d, offset, words);
   else
     SetWordsApart(d, offset, words, N);
 }

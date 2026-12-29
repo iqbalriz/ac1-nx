@@ -126,7 +126,7 @@ replace one, without code generation):
 ## Threads, loading and the autosave (2026-12-27)
 
 - "Main XThread" sleeps the whole session. The game's main loop is a task like the others on TaskThread1 to 5: 828705C8 takes tasks, 82172030
-  and 82176278 run one (82172030 with the task object's own lock held, so a long "held" line of that lock in `ac1_lock_census_us` is
+  and 82176278 run one (82172030 with the task object's own lock held, so a long hold of that lock in a census of the locks (`prototype_watch_critsec`) is
   only a long task). A frame's last task: 827A8AF0 > 827D2508 > 827D3F60 (drawing) and 827D1250 (the end of the frame).
 - The thread "Loading": 828445F0 > 82844138 > 82843060 > 82841768. "Gear::AsynchDevice" (828FC638) reads the files. What a frame does itself for a new
   district is the task 821747C8 (> 8213F1F8 > 8213FC70 > 8213FCF8: buffers made and freed).

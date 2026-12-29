@@ -611,3 +611,60 @@
 - What it asks of this port: code generated again from the raw output (generator and post-codegen changed; 1291, 1986, 1992, 1996); `copy_writeback_check.py` 0 (1240), `duplicate_hooks_test.py` (1244), `leftover_addresses.py` (1168), `data_code_ptrs.py` (1274), `list_pop.py` (2040); shader package, uam tool and DKSH cache again (uam and the translator changed); `renut_direct_verify` once and `renut_direct` true / false on the console (1800); natives against the 80 % rule (`tools/native_bench/cycles.py`).
 - Of interest for this game: no render thread (1800), the draw's short ways (1600 to 1897), guest memory away from the threads' own pages, "could freeze the console at some starts" (1300), a page the system would not map (990), transient faults tried again (1260, 1292), spare command memory (2026), the XMA cache's floor (2028), Loading's file name look-ups (988 to 1034), interlocked list pops (2040).
 - Taken with `ult_port_sync.py --one-step`: 575 clean, 1,233 new, 50 files in conflict, 13 by hand, 2 deleted, 693 skipped (docs, Katamari's own, profiles).
+- 2026-12-29, 17:53: the game's code generated again (139 steps, exit 0). Its checks are in `docs/ultimate-sync.md`; `copy_writeback_check.py` is 0 of 1,083 copies after the tool learnt lines with several branches, the
+  cases of a switch and what a callee writes on every way (its own test has 11 cases more). The one copy named to the end, 82849318, was named in the tree before the sync too (test 15's build) and is right.
+- 18:06: first PC build of the merged source. It made the generator again, and so the build generates the code once more by itself (same inputs; to be compared with the first run's log).
+- 19:33: that build's own generation gave the same code (post_codegen: "1458 of 1458 generated files unchanged"). `copy_writeback_check` 0 of 1,083, `hook_bypass_check` 0, `duplicate_hooks_test` ok, `abi_breakers` the same
+  14 on the final tree; `member_writeback_check_test` ok. The build then stopped at `ac1_sampler_native.cpp`: the base took `Device::SetWordsCompared` out (port 1404), so the file has its own now.
+  A check of the merged sources with the Switch's compiler found one more: `OpCall` had grown to 72 bytes (this port's `binding` and port 1183's `own_declaration` in the same padding). The declaration's number shares
+  a word with the primitive now; a recorded draw is two lines again.
+- 19:53: PC build done (exit 0). Its first start with the self-check on (`banjo_hot_guard_*`) crashed after 9 s, and without it after 5 s. **Two faults, both the base's own** (its other ports at f06d9eab may have them):
+  1. **A switch written over several lines** (`case 0:` on one line, `goto loc_X;` on the next) in batch 9's rules `q`, `q808`, `q842`, `q896`: the flow of the values took the first case's jump for the end of every
+     way behind it. In sub_82849318, 101 of 184 labels were "never reached", so a register became a constant that it is not (three table looks at a wrong address: the crash). The page-card rule had the same
+     mistake and could name a wrong page as written (old graphics left on screen). 167 of the 1,083 copies have such a switch (394 switches, 12,033 jumps). Mended by `_next_case`;
+     `tools/tests/codegen_batch9_switch_lines_test.py` (3 of its 5 tests fail with the base's rules).
+  2. **`REX_BULK_FILL` / `REX_BULK_FILL_WORDS`** (batch 9, rules 2020 to 2029, `z.py`): the block fill that replaces a fill loop did not go through `s.Note`, so the self-check neither undid nor compared it (99 places in
+     69 copies): a false difference in sub_829D5FF8, then a crash in the unpacker, only with the check on. Both forms ask `s.Note` now (always true on the Switch: no code). New check
+     `tools/unrecorded_stores.py` (exit 1 names such a macro; 0 on the code before the sync) with `tools/tests/unrecorded_stores_test.py`.
+- 20:13 to 20:18: that PC build with the 221 copies named by the two faults switched off, self-check on, town, 200 s walking: no crash, 268 M calls compared, all [verify] lines 0 differences, and only 826A1C48 went off
+  (a known one). The other copies of the new base are right.
+- This port's own native tests (`tools/tests/ac1_*_native*`): the base had moved some of what they stand in for. One file for all now, `tools/tests/native_standins.h`. The physics test compared the game's code with itself (the
+  key's table was never filled); it compares again. The sampler test takes the hooks' short way too (`RENUT_QUICK_HOOK`, port 1402; 224,307 of 400,000 calls). All nine: 0 different.
+- 21:02: code generated with both faults mended (steps 1 to 128 once, 129 to 139 with the mended rules). Against the tree before: 8 copies and the shared header differ (823D89A8, 828458E8, 82849318, 82A87C50, 82A8DA20,
+  82AB3930, 82AB4828, 82AC0550). The checks again: `copy_writeback_check` 0 of 1,083, `hook_bypass_check` 0 of 357, `duplicate_hooks_test` ok, `list_pop` 0, `abi_breakers` the same 14, `unrecorded_stores` 0. All 33 tests
+  of batch 9 pass (nine of them only with the compilers' environment of `out/play/b9again.sh`). `keep_bulk_shards.py`: 972 of 1,062 copies back in the shards the training profile knows.
+- 21:17: PC build with it, exit 0. 21:17 to 22:12, the self-checks in the cities, every copy on (`out/play/cityall.sh`; before the sync: `out/play/ref_before_sync`): Jerusalem and Damascus with the guard (175.9 and 149.4 M
+  calls compared), dead registers overwritten in both, and Jerusalem as on the console: all [verify] lines 0 differences, no crash; off after differences only 8215FF38, 821C4058, 82290460, 826A1C48, 82804698, all known.
+  Acre reached the town only at the end of its time (the shaders were compiled beside it): repeated.
+- 22:33: Acre again, to its end: 324.6 M calls compared, 0 differences in every [verify] line, off only known ones (the five above and 82719920). All six city checks are as before the sync.
+- 22:34 to 22:45, PC, town, 153 s of walking each: with `banjo_renut_snapshot_deltas_verify` (no difference; it shuts the direct way's short path) and with `renut_direct_verify` alone (no render thread, port 1800):
+  81,000 to 107,000 looks in 10 s, 0 differ. Marks of the setters: 0 chunks changed without a mark in 494,456 whole checks.
+- 23:08: the shader package with the new translator and uam: 17,319 shaders, 0 failed; 9,364 texts changed.
+- 23:28: the first Switch build (`use2e`) stopped at the link: "conditional branch out of range" (event_word.h's `tbnz` in sub_8226CE60, 50 KB from its label): the third fault of the base, mended (docs/ultimate-sync.md).
+  `pgo_profile_check`: textures.cpp, draw.cpp and queued.cpp LOST (942 functions of draw.cpp are not in the profile, 383 changed). So the sync gets a training of its own, in the emulator as the one before
+  (`out/train30.sh`, then `out/emu30.sh 960 emu30` without a render thread and `emu31` with one: `renut_direct` acts at the start only, and the console is to compare both), merged with `pgo_merge.py --all`.
+- 2026-12-30, 00:19: the training NRO (82,271,771 bytes, 43 min beside the shader compiles): fixed_ctx_check 52,975 functions, 0 bad; 100,787 counter arrays, the hot copies' among them. Dry run of the console's
+  shader set (test 13's pipeline list, the 95 % predictions of test 10): 252,407 pipelines, 117,671 variants (103,192 before). The emulator's own 32,196 first, for the training.
+- The user, 2026-12-30: no docked test on their console; the public tries it and reports by issue. The release notes say that docked has not been tried on a console; an emulator run docked comes before the release.
+- 00:29 to 01:01: both training runs in the emulator (`out/train31.sh`; 960 s each, the town with up to 108 people): emu30 without a render thread, emu31 with one; no crash, no error line, the pictures right. The first
+  time the synced tree ran as a Switch program. Merged with `pgo_merge.py --all` into E:\ac1pgo\pgo-inplace (604 files; the profile before it is kept as pgo-inplace-emu26). Then `out/final30.sh`: use2e, use2.
+- 01:03, read in the training runs' counters: **the base's fastest draws do not reach this game.** Of 236,000 fast draws in 10 s only 13,722 were steady (port 1600), none restated by a state's object (port 1801), and behind
+  205,019 no draw could be: `can` in FastDrawLocked asks `!tex_objects`, and this game records its draws into command buffers on several threads and replays them, each with its textures' objects from the recording
+  (`banjo_renut_resource_objects`). Katamari has no command buffers. To measure first in the emulator, then on the console: `banjo_renut_resource_objects = false` (no code; the recording threads save ~800,000
+  lookups in 10 s too, the draws that are not steady look their textures up themselves). The open occlusion queries (SteadyMakeLocked) are the next question behind it; `banjo_renut_fast_draw_verify` names each refusal.
+- 01:01 to 01:54, the final builds with the new training: `use2e` 61,165,083 bytes (9d593b8e) and `use2` for the console 61,058,587 bytes (b99eff4b); test 15's NRO was about 81 MB. fixed_ctx_check 53,165 and 53,742
+  functions, 0 bad; no function of draw.cpp, textures.cpp and queued.cpp without its counts. Lowest free commit 13.0 GB beside the shader compile.
+- 02:14: the console's new shader set `out/lists/shaders95_sync.bin`: 117,671 programs, made with the new uam from the new texts (`--glsl out/deko3d_shaders/glsl_opt`). It belongs to `app/out/renut_switch/deko3d_glsl.bin`
+  (47,008,816 bytes); both go onto the card with the synced NRO, neither fits test 15's.
+- 01:54 to 02:04, emulator, Jerusalem with 108 people, `banjo_renut_fast_draw_verify`: no difference in the state (the "kept or cached pipeline" lines, first byte 472 of 472, were there before the sync too: a pipeline that was
+  still being made). 0 looks of `renut_direct_verify` beside that key (every held draw is run early for it): a run of its own.
+- 02:34 to 03:11, emulator with the finished shader set: Kingdom (480 s), Jerusalem docked at 720 lines with a player's settings (560 s), Jerusalem with `banjo_renut_resource_objects` on and off (560 s each). No crash, no error line. On/off: 15.2 and
+  15.3 us a draw (middle values of 32 reports each): the key stays on. A picture 1.9 s after one of the schedule's jumps has the robe pulled to where the player was: the build before the sync has the robe gone at the same place 1.6 s after a jump
+  too (black_d, 27 December). A comb pattern of shadow on a wall 0.8 s after a jump (sj_dver): no older picture of that moment, so the same jumps run with both builds (`out/play/jumps2.sh`).
+- 03:16: **fourth fault of the base**: 658 variants compiled by the game beside the finished file. Constant 1315 is declared twice in 5,411 texts, the renderer counted it twice, the tool once: other keys. Mended in `plume_deko3d.cpp`, test added; both
+  builds made again.
+- 03:12 to 03:26, the same twelve jumps in Jerusalem with the build before the sync (`jumps_old`, its own shader files) and the synced one (`jumps_new`), a picture a second (`out/play/jumpcmp.py`): the comb pattern of shadow is in the old build's
+  too (0.5 s after a jump to 14.1, 161.8), and the robe is gone in both for up to 2 s after a jump: the jumps' doing, not the sync's. From 3 s on the pictures are alike.
+- 03:26 to 03:44: both builds again with the single count (use2e 82ca9b8f, use2 660d073f, 61,058,587 bytes = `use2_testAA_660d073f.nro`): fixed_ctx_check 0 bad, no function of the three renderer files without its counts.
+- 03:45 to 04:12, emulator, the finished shader file afresh for each run: programs the game added: Kingdom 116, Jerusalem docked at 720 lines 0, Masyaf 0 (before the mend 658 in four runs, the first two alone 585); no draw waited for a compile;
+  no crash, no error line, pictures right. The Kingdom's 116 are gaps of the list (test 13's, hardly any Kingdom): the emulator's list merged in, `shaders95_sync2.bin`.

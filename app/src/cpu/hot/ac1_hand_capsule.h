@@ -371,8 +371,8 @@ struct Known {
   const V q0 = Placed(x, y, z, moved, Sub(P, A)), q1 = Placed(x, y, z, moved, Sub(Q, A));
 
   // Both ends beyond one side or over the plane; both under it.
-  const V far = All(reach);
-  if (Any(simde_mm_and_ps(simde_mm_cmpgt_ps(q0, far), simde_mm_cmpgt_ps(q1, far)))) return AC1_CAPSULE_WAY(Lane<3>(q0) > reach && Lane<3>(q1) > reach ? 0 : 1), kOut;
+  const V reach4 = All(reach);
+  if (Any(simde_mm_and_ps(simde_mm_cmpgt_ps(q0, reach4), simde_mm_cmpgt_ps(q1, reach4)))) return AC1_CAPSULE_WAY(Lane<3>(q0) > reach && Lane<3>(q1) > reach ? 0 : 1), kOut;
   const float over0 = Lane<3>(q0), over1 = Lane<3>(q1);
   if (over0 < -reach && over1 < -reach) return AC1_CAPSULE_WAY(2), kOut;
 

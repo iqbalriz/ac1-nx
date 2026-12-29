@@ -42,50 +42,7 @@ REX_EXTERN(sub_821F1580);
 REX_EXTERN(sub_821F3A28);
 REX_EXTERN(sub_821F39B0);
 REX_EXTERN(sub_821F01F8);
-// The generated code's own checks (this build has them on): counted here, 0 wanted.
-extern "C" {
-volatile unsigned long long g_rex_ro_checked = 0, g_rex_flush_flow_checked = 0, g_rex_r1_checked = 0, g_rex_promoted_calls = 0;
-volatile unsigned long long g_rex_diet_census[6] = {}, g_rex_nx_census[64] = {};
-unsigned char g_rex_indirect_census = 0;
-int g_failed_checks = 0;
-void RexRoMismatch(unsigned a) noexcept { if (g_failed_checks++ < 5) std::printf("  constant at %08X differs from the image\n", a); }
-void RexR1Mismatch(unsigned long long, unsigned long long) noexcept { ++g_failed_checks; std::puts("  r1 check"); }
-void RexFlushFlowMismatch(int on) noexcept { ++g_failed_checks; std::printf("  flush check (%d)\n", on); }
-void RexPromotedMismatch(unsigned) noexcept {}  // no function table here
-volatile unsigned long long g_rex_stack_fwd_checked = 0;
-unsigned long long g_rex_stack_vectors_compared = 0, g_rex_stack_lanes_compared = 0;
-void RexStackFwdMismatch(unsigned) noexcept { ++g_failed_checks; }
-void RexStackRangeBroken(unsigned long long) noexcept { ++g_failed_checks; }
-void RexStackVectorMismatch(unsigned, unsigned) noexcept { ++g_failed_checks; }
-void RexStackLaneMismatch(double, double) noexcept { ++g_failed_checks; }
-void RexStackWordMismatch(unsigned, unsigned) noexcept { ++g_failed_checks; }
-void RexIndirectCensus(unsigned, unsigned, unsigned) noexcept {}
-volatile unsigned long long g_rex_lr_write_checked = 0;
-void RexLrWriteMismatch(unsigned long long, unsigned long long) noexcept { ++g_failed_checks; }
-}
-namespace rex::syscount {
-void Census(unsigned, uint64_t) {}
-void CensusDenormalSite(uint64_t) {}
-void CensusFpuRegionEnd(unsigned) {}
-void CensusSite(unsigned) {}
-}  // namespace rex::syscount
-#if defined(REX_INDIRECT_SHARED)  // the console's calls by address keep what they found
-extern "C" {
-uint64_t rex_targets[2048] = {};
-unsigned char g_rex_site_cache_dirty = 0;
-}
-#endif
-namespace rex::runtime {
-PPCFunc* ResolveIndirectFunction(uint32_t a) {
-  std::printf("no function at %08X\n", a);
-  std::exit(3);
-}
-}  // namespace rex::runtime
-namespace banjo::hand {
-uint8_t g_state[kNatives] = {};
-uint8_t Init(uint32_t) { return 2; }
-void Count(uint32_t, uint32_t) {}
-}  // namespace banjo::hand
+#include "../native_standins.h"
 
 namespace {
 constexpr uint32_t kData = 0x40100000, kSize = 0x18000, kStack = 0x70100000, kStackLen = 0x10000;

@@ -50,10 +50,13 @@
 #endif
 
 #include "cpu/banjo_hot_common.h"
+#include "cpu/hot/natives_fixed.h"  // ports 1291, 2079
+#include "cpu/hot/own_natives.h"    // port 2079: a game's own
 // blur-nx (2026-11-12; port 96): the natives' fmadds / fnmsubs take the generated code's form (tools/fma_single.py
 // writes it into the pch; a file without the pch gets the same definition here).
 #ifndef REX_FMADDS
 #include <rex/ppc/fma_single.h>
+#include <rex/ppc/float_be.h>
 #define REX_FMADDS(a, b, c) rex::ppc::FmaddsSingle((a), (b), (c))
 #endif
 #include <rex/ppc/diet_ops.h>  // katamari-nx: rex::ppc::SingleToDoublePure
@@ -67,10 +70,37 @@
 #else
 #include <atomic>
 #include <rex/latched_switch.h>  // port 459
+// Port 1291, idea 3500 (2026-12-27): a native's long copy or fill by one shared routine (sdk/src/core/quiet_calls_switch.cpp) that changes
+// only the registers it names, so nothing the code around keeps in a register has to be stored for it. Copied upwards, every load in
+// front of the stores behind it: right for ranges apart and for a destination below its source (what memmove was asked for).
+// (x16: the linker's, which reaches a far routine through it in a program with more than 128 MB of code: port 1541.)
+#if defined(__SWITCH__) && defined(__aarch64__) && !defined(RENUT_NATIVES_LIBC_COPIES)
+[[gnu::always_inline]] inline void RexCopyUp(uint8_t* d, const uint8_t* s, uint64_t n) {
+  register uint8_t* rd_ __asm__("x0") = d;
+  register const uint8_t* rs_ __asm__("x1") = s;
+  register uint64_t rn_ __asm__("x2") = n;
+  __asm__ __volatile__("bl RexQuietCopy" : "+r"(rd_), "+r"(rs_), "+r"(rn_), "+m"(*(uint8_t(*)[])d) : "m"(*(const uint8_t(*)[])s) : "x16", "x30", "v30", "v31", "cc");
+}
+[[gnu::always_inline]] inline void RexFillUp(uint8_t* d, uint8_t v, uint64_t n) {
+  register uint8_t* rd_ __asm__("x0") = d;
+  register uint32_t rv_ __asm__("w1") = v;
+  register uint64_t rn_ __asm__("x2") = n;
+  __asm__ __volatile__("bl RexQuietFill" : "+r"(rd_), "+r"(rn_), "+m"(*(uint8_t(*)[])d) : "r"(rv_) : "x16", "x30", "v30", "cc");
+}
+#else
+[[gnu::always_inline]] inline void RexCopyUp(uint8_t* d, const uint8_t* s, uint64_t n) { std::memmove(d, s, n); }
+[[gnu::always_inline]] inline void RexFillUp(uint8_t* d, uint8_t v, uint64_t n) { std::memset(d, v, n); }
+#endif
+
 namespace banjo::renut_gpu {
 extern std::atomic<int> g_ab_off;
 extern int g_ab_off_plain;  // the same, a plain int (the T4 form's choice, A/B 662)
 }  // namespace banjo::renut_gpu
+#endif
+
+// Port 1857: a native's own places for the game's `native` rules (tools/prefetch_ahead.py). A game without a rules file: nothing.
+#if !defined(REX_PF_NATIVE)
+#define REX_PF_NATIVE(function, place, p, ...) ((void)(p))
 #endif
 
 namespace banjo::hand {
@@ -95,15 +125,27 @@ enum : uint32_t {
   kPhysics = 13,  // ac1-nx: ac1_hand_physics.h
   kAnim = 14,     // ac1-nx: ac1_hand_anim.h
   kLzx = 15,      // ac1-nx: ac1_hand_lzx.h
-  kNatives = 16
+  kBaseNatives = 16,  // (these with a key each, as the base's: ports 1291 and 2079 find them by banjo_hot_guest.cpp's kKeys)
+  kNatives = kBaseNatives + kOwnAddresses.size()  // port 2079
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
+// Port 1291 (2026-12-27). RENUT_NATIVES_FIXED_OFF (app/CMakeLists.txt, option RENUT_NATIVES_FIXED; the Switch build): the answers are
+// constants, made from the game's own settings file (natives_fixed.h; a game's own natives too, port 2079): two loads, two compares and a cold call that could have changed the
+// whole context less at every native (idea 3503). FixedKeysCheck (banjo_hot_guest.cpp) says at the start which key asks for something else.
+// Otherwise, idea 2903: the call that finds a key unread runs the generated body, the later ones the native (both do the same):
+// nothing comes back from the cold way into the native.
+#if defined(RENUT_NATIVES_FIXED_OFF)
+inline constexpr std::array<bool, kNatives> kFixedOn = FixedAnswers<kNatives>(kBaseNatives, kOwnAddresses);
+[[gnu::always_inline]] constexpr bool On(uint32_t which) { return kFixedOn[which]; }
+#else
 [[gnu::always_inline]] inline bool On(uint32_t which) {
   const uint8_t state = g_state[which];
   if (state == 2) [[likely]] return true;
-  return state == 0 && Init(which) == 2;
+  if (state == 0) [[unlikely]] Init(which);
+  return false;
 }
+#endif
 
 namespace detail {
 
@@ -165,36 +207,41 @@ template <class F>
 // 1 <= n <= 64; all loads before all stores (memmove semantics for dst <= src overlap).
 template <bool N = false>
 [[gnu::always_inline]] inline void CopySmall(uint8_t* d, const uint8_t* s, uint32_t n) {
+  // idea 3822: the ends made once
+  const uint8_t* se_ = s + n;
+  if (!__builtin_constant_p(n)) __asm__("" : "+r"(se_));
+  uint8_t* de_ = d + n;
+  if (!__builtin_constant_p(n)) __asm__("" : "+r"(de_));
   if (n >= 16) {
     if (n > 32) {
-      const B16T<N> a = L16<N>(s), b = L16<N>(s + 16), c = L16<N>(s + n - 32), e = L16<N>(s + n - 16);
+      const B16T<N> a = L16<N>(s), b = L16<N>(s + 16), c = L16<N>(se_ - 32), e = L16<N>(se_ - 16);
       S16<N>(d, a);
       S16<N>(d + 16, b);
-      S16<N>(d + n - 32, c);
-      S16<N>(d + n - 16, e);
+      S16<N>(de_ - 32, c);
+      S16<N>(de_ - 16, e);
     } else {
-      const B16T<N> a = L16<N>(s), e = L16<N>(s + n - 16);
+      const B16T<N> a = L16<N>(s), e = L16<N>(se_ - 16);
       S16<N>(d, a);
-      S16<N>(d + n - 16, e);
+      S16<N>(de_ - 16, e);
     }
   } else if (n >= 8) {
     uint64_t a, e;
     std::memcpy(&a, s, 8);
-    std::memcpy(&e, s + n - 8, 8);
+    std::memcpy(&e, se_ - 8, 8);
     std::memcpy(d, &a, 8);
-    std::memcpy(d + n - 8, &e, 8);
+    std::memcpy(de_ - 8, &e, 8);
   } else if (n >= 4) {
     uint32_t a, e;
     std::memcpy(&a, s, 4);
-    std::memcpy(&e, s + n - 4, 4);
+    std::memcpy(&e, se_ - 4, 4);
     std::memcpy(d, &a, 4);
-    std::memcpy(d + n - 4, &e, 4);
+    std::memcpy(de_ - 4, &e, 4);
   } else if (n >= 2) {
     uint16_t a, e;
     std::memcpy(&a, s, 2);
-    std::memcpy(&e, s + n - 2, 2);
+    std::memcpy(&e, se_ - 2, 2);
     std::memcpy(d, &a, 2);
-    std::memcpy(d + n - 2, &e, 2);
+    std::memcpy(de_ - 2, &e, 2);
   } else {
     *d = *s;
   }
@@ -203,40 +250,48 @@ template <bool N = false>
 // 64 < n <= 128; all loads before all stores. (Banjo's calls: a fifth are 64 to 127 bytes.)
 template <bool N = false>
 [[gnu::always_inline]] inline void CopyMedium(uint8_t* d, const uint8_t* s, uint32_t n) {
+  // idea 3822: the ends made once
+  const uint8_t* se_ = s + n;
+  if (!__builtin_constant_p(n)) __asm__("" : "+r"(se_));
+  uint8_t* de_ = d + n;
+  if (!__builtin_constant_p(n)) __asm__("" : "+r"(de_));
   const B16T<N> a = L16<N>(s), b = L16<N>(s + 16), c = L16<N>(s + 32), e = L16<N>(s + 48);
-  const B16T<N> f = L16<N>(s + n - 64), g = L16<N>(s + n - 48), h = L16<N>(s + n - 32), i = L16<N>(s + n - 16);
+  const B16T<N> f = L16<N>(se_ - 64), g = L16<N>(se_ - 48), h = L16<N>(se_ - 32), i = L16<N>(se_ - 16);
   S16<N>(d, a);
   S16<N>(d + 16, b);
   S16<N>(d + 32, c);
   S16<N>(d + 48, e);
-  S16<N>(d + n - 64, f);
-  S16<N>(d + n - 48, g);
-  S16<N>(d + n - 32, h);
-  S16<N>(d + n - 16, i);
+  S16<N>(de_ - 64, f);
+  S16<N>(de_ - 48, g);
+  S16<N>(de_ - 32, h);
+  S16<N>(de_ - 16, i);
 }
 
 // 1 <= n <= 64, every byte = v.
 template <bool N = false>
 [[gnu::always_inline]] inline void FillSmall(uint8_t* d, uint8_t v, uint32_t n) {
+  // idea 3822: the ends made once
+  uint8_t* de_ = d + n;
+  if (!__builtin_constant_p(n)) __asm__("" : "+r"(de_));
   if (n >= 16) {
     const B16T<N> x = Splat16<N>(v);
     S16<N>(d, x);
-    S16<N>(d + n - 16, x);
+    S16<N>(de_ - 16, x);
     if (n > 32) {
       S16<N>(d + 16, x);
-      S16<N>(d + n - 32, x);
+      S16<N>(de_ - 32, x);
     }
   } else {
     const uint64_t x = uint64_t(v) * 0x0101010101010101ull;
     if (n >= 8) {
       std::memcpy(d, &x, 8);
-      std::memcpy(d + n - 8, &x, 8);
+      std::memcpy(de_ - 8, &x, 8);
     } else if (n >= 4) {
       std::memcpy(d, &x, 4);
-      std::memcpy(d + n - 4, &x, 4);
+      std::memcpy(de_ - 4, &x, 4);
     } else if (n >= 2) {
       std::memcpy(d, &x, 2);
-      std::memcpy(d + n - 2, &x, 2);
+      std::memcpy(de_ - 2, &x, 2);
     } else {
       *d = v;
     }
@@ -245,10 +300,28 @@ template <bool N = false>
 
 // [a, a + n) is one stretch of host memory: it does not wrap around 4 GB and (on hosts with the physical-view
 // offset) does not cross its boundary. n >= 1.
+// Port 1291, idea 3816: a range of up to 512 bytes that lies on one page: it does not wrap, and has one store card.
+[[gnu::always_inline]] inline bool OnePage(uint32_t a, uint32_t n) { return (a & 0xFFFu) <= 0x1000u - n; }
+// idea 3819: whether a native writes its function's dead words below the caller's r1 (kGuarded and kLeaveFrames below, for the natives in front of them).
+template <class S>
+inline constexpr bool kDeadWords =
+#if defined(RENUT_HAND_ALL_REGISTERS) || !defined(BANJO_HOT_GUARD_FORMS) || BANJO_HOT_GUARD_FORMS
+    true;
+#else
+    !std::is_same_v<S, ::banjo::hot::Fast>;
+#endif
 [[gnu::always_inline]] inline bool Straight(uint32_t a, uint32_t n) {
-  if (uint64_t(a) + n > 0x100000000ull) return false;
+  if (__builtin_constant_p(n) && n >= 1u) {  // idea 3801
+    if (a > 0u - n) return false;
+  } else if (uint64_t(a) + n > 0x100000000ull) return false;
   return ::banjo::hot::PhysOff(a) == ::banjo::hot::PhysOff(a + n - 1u);
 }
+// Port 1291, idea 3818: a range that the generated body reads as address + displacement. Where REX_LOAD_D_ adds to the host pointer (hosts with one
+// view of guest memory: the Switch) that read runs on behind 4 GB just as the native's does: nothing to ask. Where it wraps the guest
+// address and has a second view (Windows, macOS): the test as before.
+[[gnu::always_inline]] inline bool Reads(uint32_t a, uint32_t n) { return ::banjo::hot::PhysOff(0xFFFFFFFFu) == 0u || Straight(a, n); }
+// Port 1291, idea 2902: the reasons why a native declines are register arithmetic, so they are computed together and asked by one branch (`bool(a) |
+// bool(b)`): one of them alone was a compare and a branch, and none of them is ever true for long.
 
 // sasrt-nx (2026-11-11, port 74; its idea 57, sasrt-nx's of 2026-11-08): the four stvewx of one vector at e0, e0 + 4,
 // e0 + 8, e0 + 12 (e0 4-aligned), merged by tools/localize_native.py (merge_vector_stores): word j of [e0, e0 + 16) gets
@@ -304,15 +377,14 @@ template <class S>
   if (!On(kMemcpy)) [[unlikely]] return false;
   const uint32_t dst = ctx.r3.u32, src = ctx.r4.u32, n = ctx.r5.u32, slot = ctx.r1.u32 - 8u;
   s.Hand(kMemcpy, n);
-  if (n) {
-    if (uint32_t(dst - src - 1u) < n - 1u) [[unlikely]] return false;  // dst > src, dst - src < n
-    if (!detail::Straight(dst, n) || !detail::Straight(src, n)) [[unlikely]] return false;
-    if (uint64_t(uint32_t(slot + 7u - dst)) < uint64_t(n) + 7u) [[unlikely]] return false;  // dst covers the slot
+  {
+    if (bool(uint64_t(uint32_t(dst - src - 1u)) < uint64_t(n) - 1u) | bool(!detail::Straight(dst, n)) | bool(!detail::Straight(src, n)) | bool(uint64_t(uint32_t(slot + 7u - dst)) < uint64_t(n) + 7u)) [[unlikely]] return false;  // (idea 2902: one branch)
   }
+  if constexpr (detail::kDeadWords<S>) {
   if (!s.Note(slot, 8)) [[unlikely]] return true;
   const uint64_t saved = __builtin_bswap64(ctx.r3.u64);
   std::memcpy(::banjo::hot::Raw(base, slot), &saved, 8);
-  if (n == 0) return true;
+  }
   if (!s.Note(dst, n)) [[unlikely]] return true;
   ::banjo::hot::Card(base, dst, n);
   uint8_t* d = ::banjo::hot::Raw(base, dst);
@@ -321,10 +393,8 @@ template <class S>
     detail::WithB16([&](auto neon) { detail::CopySmall<decltype(neon)::value>(d, p, n); });
   } else if (n <= 128) {
     detail::WithB16([&](auto neon) { detail::CopyMedium<decltype(neon)::value>(d, p, n); });
-  } else if (uint32_t(src - dst) < n) {
-    std::memmove(d, p, n);  // dst < src (or equal), overlapping: the forward copy is memmove
   } else {
-    std::memcpy(d, p, n);
+    ::RexCopyUp(d, p, n);  // upwards: also for dst < src, overlapping
   }
   return true;
 }
@@ -344,10 +414,9 @@ namespace n_82C116F0 {
 template <class S>
 [[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
   if (!On(kMemset)) [[unlikely]] return false;
-  if (ctx.r5.u64 >> 32) [[unlikely]] return false;
+  if (ctx.r5.u64 - 1u >= 0xFFFFFFFFu) [[unlikely]] return false;  // idea 2920: more than 32 bits, or nothing to do
   const uint32_t dst = ctx.r3.u32, n = ctx.r5.u32;
   s.Hand(kMemset, n);
-  if (n == 0) return true;
   if (!detail::Straight(dst, n)) [[unlikely]] return false;
   if (!s.Note(dst, n)) [[unlikely]] return true;
   ::banjo::hot::Card(base, dst, n);
@@ -355,7 +424,7 @@ template <class S>
   if (n <= 64) {
     detail::WithB16([&](auto neon) { detail::FillSmall<decltype(neon)::value>(d, ctx.r4.u8, n); });
   } else {
-    std::memset(d, int(ctx.r4.u8), n);
+    ::RexFillUp(d, ctx.r4.u8, n);
   }
   return true;
 }
@@ -387,12 +456,10 @@ template <class S>
   const uint32_t count = ctx.r6.u32, src = ctx.r5.u32, mask = ctx.r3.u32 + mask_offset;
   const uint32_t dst = (((ctx.r4.u32 + first) << 4) + ctx.r3.u32) & ~15u;
   s.Hand(kConstants, count);
-  if (mask > 0xFFFFFFF7u) [[unlikely]] return false;
-  if (count > 0x0FFFFFFFu) [[unlikely]] return false;
+  if (bool(mask > 0xFFFFFFF7u) | bool(count > 0x0FFFFFFFu)) [[unlikely]] return false;  // (idea 2902: one branch)
   const uint32_t bytes = count << 4;
   if (count) {
-    if (!detail::Straight(dst, bytes) || !detail::Straight(src, bytes)) [[unlikely]] return false;
-    if (uint32_t(src - dst) < bytes || uint32_t(dst - src) < bytes) [[unlikely]] return false;
+    if (bool(!detail::Straight(dst, bytes)) | bool(!detail::Straight(src, bytes)) | bool(uint32_t(src - dst) < bytes) | bool(uint32_t(dst - src) < bytes)) [[unlikely]] return false;  // (idea 2902: one branch)
   }
   // (Title update 3, banjo-nx 2026-10-29: its writers save no register, so the base's eight zero bytes at r1 - 8 are
   // not written; the guard found them as the one difference of the PC run's 64-call checks.)
@@ -409,7 +476,7 @@ template <class S>
         p += 16;
       } while (p != end);
     } else {
-      std::memcpy(d, p, bytes);
+      ::RexCopyUp(d, p, bytes);
     }
   }
   if (!s.Note(mask, 8)) [[unlikely]] return true;
@@ -498,7 +565,7 @@ template <class S, uint32_t kUnit, uint32_t kFrame>
   const uint32_t device = ctx.r3.u32, reg0 = ctx.r5.u32, src = ctx.r6.u32, frame = ctx.r1.u32 - kFrame;
   constexpr uint32_t kShadow = 64u * kUnit;  // the shadow bytes 64 dirty bits can name (256 or 4096)
   // No address near the top of the 4 GB, so no sum below wraps.
-  if (device > 0xFFFFE000u || frame > 0xFFFFE000u || src > 0xFFFFE000u) [[unlikely]] return false;
+  if (bool(device > 0xFFFFE000u) | bool(frame > 0xFFFFE000u) | bool(src > 0xFFFFE000u)) [[unlikely]] return false;  // (idea 2902: one branch)
   if (kUnit == 64 && (src & 15u)) [[unlikely]] return false;
   // The original's first store, the frame's back chain, comes before it reads anything. Made here before the checks
   // that need the buffer's pointers: should one of them decline, the original starts by storing the same word.
@@ -517,7 +584,7 @@ template <class S, uint32_t kUnit, uint32_t kFrame>
   // words (the original reads the limit again for every run and stores the pointer at the end). The frame word
   // needs no test: it is written before everything else, here as there.
   const uint32_t window = limit - start + 8u;
-  if (Overlap(start, window, src, kShadow) || Overlap(start, window, device + 48, 8)) [[unlikely]] return false;
+  if (Overlap(start, window, src, kShadow) | Overlap(start, window, device + 48, 8)) [[unlikely]] return false;
   if (::banjo::hot::PhysOff(start) != ::banjo::hot::PhysOff(limit + 7u) ||
       ::banjo::hot::PhysOff(src) != ::banjo::hot::PhysOff(src + kShadow - 1u))
     [[unlikely]] return false;
@@ -553,7 +620,7 @@ template <class S, uint32_t kUnit, uint32_t kFrame>
     if (bytes <= 64) {
       detail::WithB16([&](auto neon) { detail::CopySmall<decltype(neon)::value>(d, p, bytes); });
     } else {
-      std::memcpy(d, p, bytes);
+      ::RexCopyUp(d, p, bytes);
     }
     wp += run_bytes;
     bit += length;
@@ -675,8 +742,7 @@ template <class S>
 [[gnu::always_inline]] inline bool Run(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) {
   if (!On(kAudioFilter)) [[unlikely]] return false;
   const uint32_t self = ctx.r3.u32, fb = ctx.r4.u32, sp = ctx.r1.u32, frame = sp - 112u;
-  if (fb == 0 || self > 0xFFFFE000u || fb > 0xFFFFE000u || sp > 0xFFFFE000u || sp < 0x1000u) [[unlikely]]
-    return false;
+  if (bool(fb == 0) | bool(self > 0xFFFFE000u) | bool(fb > 0xFFFFE000u) | bool(sp > 0xFFFFE000u) | bool(sp < 0x1000u)) [[unlikely]] return false;  // (idea 2902: one branch)
   // GetProcessingData's three words (+12, +16, +20 of the buffer object).
   const uint32_t w0 = Load32(base, fb + 12), w1 = Load32(base, fb + 16), samples = Load32(base, fb + 20);
   const uint32_t nch = (w0 >> 16) & 0xFFu;  // byte +81 of the frame: the word's second byte
@@ -687,7 +753,7 @@ template <class S>
   const uint32_t bytes = 1024u * nch;
   if (nch) {
     if (samples > 0xFFFFFFFFu - bytes || ::banjo::hot::PhysOff(samples) != ::banjo::hot::PhysOff(samples + bytes - 1) ||
-        Overlap(samples, bytes, self + 20, 64) || Overlap(samples, bytes, frame, 112))
+        Overlap(samples, bytes, self + 20, 64) | Overlap(samples, bytes, frame, 112))
       [[unlikely]] return false;
   }
   s.Hand(kAudioFilter, nch);
