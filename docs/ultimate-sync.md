@@ -105,7 +105,7 @@ The first two are in the code generator's batch 9 as it stands at f06d9eab, so t
 `tools/copy_writeback_check.py`'s better form (above) is for the base too.
 4. **A constant declared twice in a shader text** (`plume_deko3d.cpp` parseSpecDefaults with port 1173's pass pcfgather, which declares 1315 ahead of the conversion pass's own declaration): the renderer put the `#define` twice into a variant's
    text, `tools/deko3d_variant_cache.py` once, so the keys differ and every such variant is compiled at run time although it is packaged. 5,411 of this game's 17,319 texts; of the 658 variants the emulator runs added to the finished
-   file, 125 of the 192 in the logs had it; after the mend Jerusalem and Masyaf add none, the Kingdom 116 (gaps of the list). Mended in the renderer's parse (once, the last value), so the packaged file stays right. Test: `tools/tests/spec_defaults_once_test.py`.
+   file, 125 of the 192 in the logs had it; after the mend Jerusalem and Masyaf add none (the Kingdom 116, asked for by its settings file's old `banjo_deko3d_early_z = false`, not by the shipped settings). Mended in the renderer's parse (once, the last value), so the packaged file stays right. Test: `tools/tests/spec_defaults_once_test.py`.
 
 ### Shaders
 
