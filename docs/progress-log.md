@@ -587,3 +587,6 @@
   the region, no failed upload; it ran to its end, the longest frame of 201 ms in the 7 s after (the 2.3 s frame before them is the town's loading, the same in NoTrim). Trim again: to its end, no hang. Pictures of both as NoTrim's, but for moments right after a jump.
   Not shown by the emulator: how long the console takes to free memory (about twenty times slower a piece). `fixed_ctx_check`: 0 and 0.
 - Test 14, prepared: `use2_testX_441406bc.nro` alone; settings (d7c6954b), save and shader file stay. 25 minutes or more in one session, cities and the Kingdom in turn, not Arsuf. To look for: "old textures" lines, "memory emergency" (hoped: none), "cut back to", frames over 100 ms, the 1 % lows late in the session.
+- 2026-12-29, 10:11: test 14's NRO (441406bc) on the card, checksum the same; nothing else changed there. Copies of the settings, save (Damascus 72.5, 67.8) and header: `before_run14`.
+- The base moved from 5c5e409a to f06d9eab (ports 988 to 2082; no render thread by default, port 1800). To be synced after test 14, on a branch, by the base's `docs/syncing-a-port-prompt.md`. Its port 2026 (spare and smaller command blocks) meets the crash 0c0dce08 mends in another way: compare the two.
+  The one-go cut of the XMA cache is still in it.
