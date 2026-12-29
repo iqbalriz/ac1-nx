@@ -604,3 +604,10 @@
   - The Kingdom was entered three times: at the start, 16:18:23 and 16:26:24 (both from a city); then Acre at 16:29:34. The old app also got in three times (two in test 13, one in test 14) before the fourth froze. So the freeze is rare, and three clean entries say little. If it comes back, 2757d921 should leave `rex_crash.log` with the place.
   - Speed, the best so far: 10 s windows mean 29.85 fps, median 29.98, 129 of 140 at 29.5 or more, none under 28 (test 13: 29.62, three under 28). Frames over 45 ms: 89 in 23.6 minutes (test 13: 218 in 22.2); routes differ. Longest 321 ms, twice, the ground's building on entering the Kingdom; no pause of seconds (test 13: 3.6 s).
   - Old textures: 2,846 released (343 MB), 191 MB kept, 375 MB free at the end.
+
+## Sync with the ultimate base, 5c5e409a -> f06d9eab (begun 2026-12-29 16:35, branch `base-f06d9eab`)
+
+- Base commits: 9c895ec8 (ports 988 to 2079), 1626d3d0 (2080), f06d9eab (2081, 2082, Katamari 1.0.4's settings). 2,566 files. The base's checkout was pulled to f06d9eab (its port 988 has the parenthesis that was mended there by hand).
+- What it asks of this port: code generated again from the raw output (generator and post-codegen changed; 1291, 1986, 1992, 1996); `copy_writeback_check.py` 0 (1240), `duplicate_hooks_test.py` (1244), `leftover_addresses.py` (1168), `data_code_ptrs.py` (1274), `list_pop.py` (2040); shader package, uam tool and DKSH cache again (uam and the translator changed); `renut_direct_verify` once and `renut_direct` true / false on the console (1800); natives against the 80 % rule (`tools/native_bench/cycles.py`).
+- Of interest for this game: no render thread (1800), the draw's short ways (1600 to 1897), guest memory away from the threads' own pages, "could freeze the console at some starts" (1300), a page the system would not map (990), transient faults tried again (1260, 1292), spare command memory (2026), the XMA cache's floor (2028), Loading's file name look-ups (988 to 1034), interlocked list pops (2040).
+- Taken with `ult_port_sync.py --one-step`: 575 clean, 1,233 new, 50 files in conflict, 13 by hand, 2 deleted, 693 skipped (docs, Katamari's own, profiles).
