@@ -1799,8 +1799,10 @@ uint32_t Planned(uint32_t width, uint32_t height, uint32_t swap_images) {
   // pgr4-nx (2026-12-11, the user: "Make framegen apply when its turnes on in the settings it will be off by default and
   // when framerate cap is set to 40fps or above so both conditions must be met"): the frame cap 40 frames a second or
   // more, or none ("Off": up to the display's 60). "Game" is the game's own 30: no frame generation.
+  // ac1-nx (2026-12-30): 30 or more here. This port's cap on the Switch is 30 (the user's choice), LSFG's 30 x2 holds the game at 30 itself, and
+  // the even images step aside while it does (renutFrameLimit's HoldImages): with 40 the menu's row did nothing at the defaults.
   const int cap = BlurFrameCapNow();
-  if (cap > 0 && cap < 40) {
+  if (cap > 0 && cap < 30) {
     g_renut_lsfg_hold_fps.store(0, std::memory_order_relaxed);  // port 742
     return 0;
   }
@@ -2390,7 +2392,7 @@ static void SubmitFrameParts(plume::Deko3DSwapChain *swap, const DkImage &real, 
   lsfg_pace::Plan plan;
   if (dynamic && since > 0.0 && !gap && st.gen) {
     const int cap = BlurFrameCapNow(), hold = std::clamp<int>(REXCVAR_GET(renut_lsfg_dynamic_hold), 0, 60);
-    const bool holds = hold > 0 && (cap <= 0 || cap > hold);  // what the limiter holds the game to (katamari_keys.cpp)
+    const bool holds = hold > 0 && (cap <= 0 || cap >= hold);  // what the limiter holds the game to (katamari_keys.cpp)
     const int most_fps = holds ? hold : cap;
     const uint32_t most = !st.gen->Timed() || !direct ? 1u : std::max(1u, std::min(pictures_wanted, st.gen->PicturesNow()));
     plan = st.pacer.Next(since, waited, most_fps > 0 ? 1e9 / double(most_fps) : 0.0, most, holds && 60 % hold == 0 ? uint32_t(60 / hold) : 0u);
