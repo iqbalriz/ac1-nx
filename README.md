@@ -27,6 +27,20 @@ It makes the whole `switch/ac1-nx/` folder for your SD card, in your browser: no
   The game's archives and its sound are already compressed and stay as they are.
 - Built with profile-guided and link-time optimisation (PGO + LTO), with the hot functions as machine copies; logging off.
 
+## Buttons
+
+The game shows the Xbox 360's button names, and the buttons sit where they do on an Xbox pad. The names on the Switch differ:
+
+| The game says | Press on the Switch |
+| --- | --- |
+| A (bottom) | **B** |
+| B (right) | **A** |
+| X (left) | **Y** |
+| Y (top) | **X** |
+
+So a message with "A Continue" is closed with the Switch's **B**: it holds the game until then, which can look like a freeze.
+The game menu can switch the buttons to go by their letters, or give each button another one.
+
 ## What differs from the Xbox 360
 
 Keeping 30 frames a second in the towns takes a few cuts. Each one can be set back:
@@ -39,6 +53,17 @@ Keeping 30 frames a second in the towns takes a few cuts. Each one can be set ba
 | The game's test of what is hidden behind walls | every 3rd frame | every frame | `ac1_hidden_test_every` in `ac1.toml` |
 
 Everything else is meant to look as on the Xbox 360. MSAA and SMAA are there, off by default.
+
+## Not tried yet, and known limits
+
+- **Docked mode has not been tried on a docked console**, only in an emulator (720p, no crash, right pictures). It should work;
+  tell me if it does not.
+- Riding or walking into another part of the world holds the picture for up to a third of a second while the game loads.
+- A place met for the first time can stutter for a moment when it needs a shader the installer did not make.
+- The whole story has not been played through on this port yet.
+
+Found something? Please open an [issue](https://github.com/iqbalriz/ac1-nx/issues): where in the game, handheld or docked, and
+the file `switch/ac1-nx/logs/rex/rex_crash.log` if there is one.
 
 ## Building
 
