@@ -85,8 +85,9 @@ its day-by-day log in [docs/progress-log.md](docs/progress-log.md).
   [pgr4-nx](https://github.com/ChanseyIsTheBest/pgr4-nx) (the Direct3D device layout of this XDK and, with blur-nx, the
   Bink movie hook and its H.265 path), [pgr3-nx](https://github.com/ChanseyIsTheBest/pgr3-nx) (the installer's shaders and
   README) and sasrt-nx and ssasr-nx (the recorder's narrow marks and other work on the renderer's speed).
-- **[lemasterxar5](https://github.com/lemasterxar5/blacklight_reswitch)**: the LSFG frame generation of blacklight_reswitch and
-  celosia-nx, on lsfg-deko3d (through [Cemu-nx](https://github.com/NaGaa95/Cemu-nx)); its light form is fh1-nx's (KazekiKitten).
+- **[lemasterxar5](https://github.com/lemasterxar5/blacklight_reswitch)**: the LSFG frame generation of blacklight_reswitch and its
+  installer step, from [celosia-nx](https://github.com/lemasterxar5/celosia-nx); **PalindromicBreadLoaf**: lsfg-deko3d (through
+  [Cemu-nx](https://github.com/NaGaa95/Cemu-nx)); **KazekiKitten** (fh1-nx): its light form.
 - **reNut and [masterspike52](https://github.com/masterspike52/reNut)**: Renut's Direct3D-level renderer (reused with its
   author's permission).
 - **[Tom Clay](https://github.com/rexglue/rexglue-sdk)**: the ReXGlue SDK, built on the work of the

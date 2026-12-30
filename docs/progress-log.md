@@ -695,3 +695,4 @@
 - 13:30 to 13:49, **console test 18, frame generation** (`run18`: NRO ac22da4b, `ac1_run18.toml`, the 52 shader files in the port's own `lsfg/Cache`; off until 13:39:45, then 30 x2 by the menu): no crash, no error. 28.0 to 30.0 real and 56 to 60 shown a second.
   - It costs 2.4 ms of GPU a real frame (1.25 the generator, 1.15 the two pictures shown) at stock clocks, handheld, light form, 1280x720, flow 1/4.
   - The heaviest places of the first half (30 to 32.9 ms of GPU without it) were not visited with it on: there it would not fit in 33.3 ms. The menu's help or the README should say so.
+- The user on test 18: "Good, keep it". Frame generation is in the release, off by default; the installer page's step is on (`game.json` "lsfg").
