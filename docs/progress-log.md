@@ -691,3 +691,7 @@
   - Pictures written with the whole chain (`sj_lsfgd`): the generated one lies halfway, no holes. HUD text over a moving picture shows double (the network sees the finished picture only).
   - Not measured on the console: test 17's GPU time is 21.9 ms a frame at the median, 25.6 at 90 %, 30.4 at most, of 33.3. Test 18 prepared: `out/console_test1/ac1_run18.toml` (94bdcb6c), `put18/lsfg` (52 files, for the port's own folder).
 - 12:57, the user reported a freeze after a leap of faith from a view point. It was not one: the game ran at 30 fps behind its own message "VIEW POINT ... A Continue", which waits for the Xbox A, the Switch's B. README: a table of the buttons.
+- 2026-12-30, 11:55 to 13:27, story play on test 17's files (`run_story1`): 545 windows, 29.83 fps mean, no error, no emergency; the pipeline list grew by 3,437 records (`out/lists/ship18_pipeline_list.bin`, 94,228).
+- 13:30 to 13:49, **console test 18, frame generation** (`run18`: NRO ac22da4b, `ac1_run18.toml`, the 52 shader files in the port's own `lsfg/Cache`; off until 13:39:45, then 30 x2 by the menu): no crash, no error. 28.0 to 30.0 real and 56 to 60 shown a second.
+  - It costs 2.4 ms of GPU a real frame (1.25 the generator, 1.15 the two pictures shown) at stock clocks, handheld, light form, 1280x720, flow 1/4.
+  - The heaviest places of the first half (30 to 32.9 ms of GPU without it) were not visited with it on: there it would not fit in 33.3 ms. The menu's help or the README should say so.
