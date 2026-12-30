@@ -91,6 +91,12 @@ ac1_even_images = true
 # Same pixels, less work (console test 6, 2026-12-26: with that build's code 27.4 -> 31.5 fps in the full crowd):
 # no helper thread that reads ahead of the recorded commands (its core is the job threads' here);
 banjo_renut_warm_helper = false
+
+# A render thread of its own (the base has none since port 1800). This game's drawing thread is what a frame waits for: without the
+# render thread its 11 ms lay on top. Console tests 15 to 17 (2026-12-30), the same places in the Kingdom: 29.41 frames a second without
+# it, 29.92 with it, a town 28.33 against 29.62.
+renut_direct = false
+
 # The pipelines of the other places (some 37,000) go back to the heap, a few a frame, before it is short (console test 9,
 # 2026-12-27: the shortage came after 13 minutes, with 347 ms of a held picture and stutters after it).
 ac1_prebuild_release_room_mb = 448

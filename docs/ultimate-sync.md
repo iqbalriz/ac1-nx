@@ -145,11 +145,19 @@ The base's defaults, and this game's own settings file as it was. Off or on by t
   `can` in FastDrawLocked refuses those. Off, 162,000 were steady or restated in one report, but `banjo_renut_fast_draw_verify` then names one draw a frame of two shader pairs (867AAC083840AEE5 / EEED016E1C1D5E2E and
   CAA9367B0081BEE0 / CBC53905432B3678: "FastDrawLocked did not draw it"), and the in-run A/B 45 in the emulator (17 pairs of halves with over 1,000 draws a frame) has the draws no cheaper: 14.8 us each on, 15.9 off (middle values).
 
-### For the console, in this order
+### On the console (2026-12-30)
 
-1. The synced build as it is against test 15 (29.85 fps mean, 89 late frames in 23.6 minutes): stays only when at least as good.
-2. `renut_direct` true against false in the heaviest scene (no render thread puts the renderer's work on the drawing thread; the base's author expects a loss where that thread is over 70 % busy).
-3. With `renut_direct = false`: `renut_state_objects = 2`.
+Each pair is 10 s windows at the same places (`out/play/near3.py`, 37 to 41 pairs in the Kingdom, 16 in a town); fps means.
+
+| | Kingdom | windows under 29.5 | town | late frames over 45 ms |
+|---|---|---|---|---|
+| Test 15, before the sync | 29.93 / 29.92 | 1 | not visited | 89 in 23.6 min |
+| Test 16, the sync with the base's defaults | 29.41 (test 15 there: 29.93) | 16 | 28.33 | 533 in 22.3 min |
+| Test 17, the same build with `renut_direct = false` | 29.92 (test 15 there: 29.92) | 1 | 29.62 | 144 in 21.6 min, a town among them |
+
+The sync stays, with a render thread: `renut_direct = false` is in `app/ac1_switch_defaults.toml` (built in from the next build on; the 660d073f build needs the line in its settings file). The drawing thread is what a frame waits for here.
+Longest pause of the ground's building 297 ms (test 15: 321). Input to display 63.8 ms (65.7; 60.9 without a render thread). No freeze and no crash report in tests 15 to 17.
+`renut_state_objects = 2` was not tried: it shortens the render thread's work, which no frame waits for (31.8 % of a core).
 
 ### Later
 
