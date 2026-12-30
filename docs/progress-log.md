@@ -696,3 +696,7 @@
   - It costs 2.4 ms of GPU a real frame (1.25 the generator, 1.15 the two pictures shown) at stock clocks, handheld, light form, 1280x720, flow 1/4.
   - The heaviest places of the first half (30 to 32.9 ms of GPU without it) were not visited with it on: there it would not fit in 33.3 ms. The menu's help or the README should say so.
 - The user on test 18: "Good, keep it". Frame generation is in the release, off by default; the installer page's step is on (`game.json` "lsfg").
+- 13:51 to 15:01, story play on test 18's files with frame generation on, 30 x2 (`run_story2`, 70 min): 29.85 real and 59.70 shown a second (416 windows of 10 s; lowest 27.0 real, 34 under 29.5); GPU median 20.6 ms, 90 % 25.5, max 30.7; no error, no memory emergency.
+- The pipeline list with this session and test 18's: 99,469 records, 5,241 new (`out/lists/ship19_pipeline_list.bin`).
+- The installer: a full install at the 99 % level in Node, all files checked (181,357 variants, 486,814,833 bytes: 2,684 a variant, 5,527 s at low priority on 12 threads); the size estimates in the manifest corrected (311 and 464 MB). The page's steps in a browser: right for the whole game, a missing file, a short file, no default.xex and another default.xex; `Lossless.dll` gives the 52 files in 20 s.
+- The menu's frame cap help no longer speaks of race tracks (1ae8b33d): in the next build.
