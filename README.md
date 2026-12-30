@@ -23,6 +23,10 @@ It makes the whole `switch/ac1-nx/` folder for your SD card, in your browser: no
   to the SD card in the background.
 - The game menu (hold A+B+X+Y+L+R): language, frame cap, resolution for each mode, crowd size, distant shadows, MSAA and
   SMAA, brightness, rumble, the button layout, sideways Joy-Cons and the menu's own look.
+- **Frame generation (LSFG)**, off by default: one generated picture between each two real ones, so 30 frames a second show as 60.
+  Needs shaders made from your own copy of Lossless Scaling (`Lossless.dll`, chosen on the installer page); turn it on in the
+  game menu. Measured on the console: 2.4 ms more of the graphics chip's 33 ms a frame. In the heaviest places that can cost
+  frames, and text over a moving picture shows double.
 - Smaller on the SD card: the movies as H.265 (played by the Switch's video hardware) when the installer re-encodes them.
   The game's archives and its sound are already compressed and stay as they are.
 - Built with profile-guided and link-time optimisation (PGO + LTO), with the hot functions as machine copies; logging off.
@@ -81,6 +85,8 @@ its day-by-day log in [docs/progress-log.md](docs/progress-log.md).
   [pgr4-nx](https://github.com/ChanseyIsTheBest/pgr4-nx) (the Direct3D device layout of this XDK and, with blur-nx, the
   Bink movie hook and its H.265 path), [pgr3-nx](https://github.com/ChanseyIsTheBest/pgr3-nx) (the installer's shaders and
   README) and sasrt-nx and ssasr-nx (the recorder's narrow marks and other work on the renderer's speed).
+- **[lemasterxar5](https://github.com/lemasterxar5/blacklight_reswitch)**: the LSFG frame generation of blacklight_reswitch and
+  celosia-nx, on lsfg-deko3d (through [Cemu-nx](https://github.com/NaGaa95/Cemu-nx)); its light form is fh1-nx's (KazekiKitten).
 - **reNut and [masterspike52](https://github.com/masterspike52/reNut)**: Renut's Direct3D-level renderer (reused with its
   author's permission).
 - **[Tom Clay](https://github.com/rexglue/rexglue-sdk)**: the ReXGlue SDK, built on the work of the
