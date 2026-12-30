@@ -672,3 +672,5 @@
   start, by the prebuild: the run's settings file (`out/sk_def.toml`, from test 15's Kingdom run) has `banjo_deko3d_early_z = false`, so every variant is without constant 909. None of the console's settings files has that key. The Kingdom again without it: `sk_fix2`.
 - 04:22 to 04:30, `sk_fix2`: the Kingdom without that key: 0 programs added, no crash, pictures right. The shader file is complete for the shipped settings.
 - **Console test 16, to be asked for**: `use2_testAA_660d073f.nro` with `shaders95_sync.bin` (as deko3d_shaders.bin) and `app/out/renut_switch/deko3d_glsl.bin`, all three together; the settings stay test 15's (`ac1_run11b.toml`); the card's three files saved first.
+- 09:35: **console test 16 is on the card**, at the user's yes: `use2_testAA_660d073f.nro`, `deko3d_shaders.bin` 9d15d09e (435,061,248 bytes), `deko3d_glsl.bin` 39638b94, each compared by hash on the card; settings (d7c6954b) and save untouched. Test 15's files, compared by hash as well, are in `out/console_test1/before_run16`.
+  The card's pipeline list after tests 14 and 15 has 1,536 records more than run 13's; all 34,471 variants of it are in the new file.
