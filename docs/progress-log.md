@@ -680,3 +680,4 @@
 - 10:04 to 10:18, emulator, the finished build with `renut_direct = false`, the finished shader file afresh: Kingdom and Jerusalem without a crash or a new error, 0 programs added, pictures right. Kingdom 12.4 us a draw (11.8 without a render thread). Jerusalem ran at a third of the speed with everything slow, the menu too: a browser tab
   held 7.6 of the computer's 12 threads at that time, so that run says nothing about speed; to be repeated.
 - **Console test 17, to be asked for**: the settings file alone, `out/console_test1/ac1_run17.toml` (1703e9a8) = the card's d7c6954b and `renut_direct = false`. At least as good as test 15 or its three files go back.
+- 11:22: **console test 17 is on the card**, at the user's yes: `ac1.toml` 1703e9a8 (`renut_direct = false`) in place of d7c6954b, compared by hash; game app and shader files as in test 16. The save and the settings before it are in `out/console_test1/before_run17`.
